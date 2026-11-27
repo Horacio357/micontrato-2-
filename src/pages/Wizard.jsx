@@ -13,16 +13,21 @@ import GeneratingLoader from "@/components/wizard/GeneratingLoader";
 import { prepareContractPayload, restoreContractFormData } from "@/lib/contractPayload";
 import MissingFieldsWarning from "@/components/wizard/MissingFieldsWarning";
 import { computeMontoTotalCuotas } from "@/lib/contractCalculations";
-import { useDynamicContracts } from "@/hooks/useDynamicContracts";
+import { useDynamicContracts, BUILT_IN_STRICT_SLUGS } from "@/hooks/useDynamicContracts";
 
 export default function Wizard() {
   const { contrato, provincia } = useParams();
   const navigate = useNavigate();
-  const { contracts: dynamicContracts } = useDynamicContracts();
+  const { contracts: dynamicContracts, isLoading: contractsLoading } = useDynamicContracts();
   const contract = dynamicContracts.find((c) => c.slug === contrato) || CONTRACTS.find((c) => c.slug === contrato);
   const editId = new URLSearchParams(window.location.search).get("edit");
-  const localSteps = getContractSteps(contrato);
-  const [steps, setSteps] = useState(localSteps);
+  const customSteps =
+    !BUILT_IN_STRICT_SLUGS.has(contrato) &&
+    Array.isArray(contract?.form_steps) &&
+    contract.form_steps.length > 0
+      ? contract.form_steps
+      : null;
+  const steps = customSteps || getContractSteps(contrato);
   const storageKey = `wizard_${contrato}_${provincia}`;
   const timersRef = useRef([]);
   const isMounted = useRef(true);
@@ -31,7 +36,7 @@ export default function Wizard() {
   const [formData, setFormData] = useState(() => {
     try {
       const saved = localStorage.getItem(storageKey);
-      const base = restoreContractFormData(contrato, saved ? JSON.parse(saved) : {});
+      const base = restoreContractFormData(contrato, saved ? JSON.parse(saved) : {}, customSteps);
       // Pre-fill province fields from the URL province param
       const provinceName = PROVINCES.find((item) => item.slug === provincia)?.name || provincia;
       const defaults = {};
@@ -49,7 +54,6 @@ export default function Wizard() {
   const [generatingPhase, setGeneratingPhase] = useState(0);
   const [generateError, setGenerateError] = useState(false);
   const [fieldErrors, setFieldErrors] = useState([]);
-  const [stepsLoading, setStepsLoading] = useState(true);
   const [editLoading, setEditLoading] = useState(Boolean(editId));
   const [editingContract, setEditingContract] = useState(null);
   const [previewMissingFields, setPreviewMissingFields] = useState([]);
@@ -63,8 +67,10 @@ export default function Wizard() {
   }, []);
 
   useEffect(() => {
-    if (isMounted.current) setStepsLoading(false);
-  }, [contrato]);
+    if (currentStep >= steps.length && steps.length > 0) {
+      setCurrentStep(0);
+    }
+  }, [contrato, steps.length, currentStep]);
 
   useEffect(() => {
     if (!editId) return;
@@ -73,7 +79,7 @@ export default function Wizard() {
       if (item) {
         const savedContract = JSON.parse(item);
         setEditingContract(savedContract);
-        setFormData(restoreContractFormData(contrato, savedContract.form_data));
+        setFormData(restoreContractFormData(contrato, savedContract.form_data, customSteps));
       }
       if (isMounted.current) setEditLoading(false);
       return;
@@ -81,18 +87,18 @@ export default function Wizard() {
     base44.entities.GeneratedContract.get(editId)
       .then((savedContract) => {
         setEditingContract(savedContract);
-        setFormData(restoreContractFormData(contrato, savedContract.form_data));
+        setFormData(restoreContractFormData(contrato, savedContract.form_data, customSteps));
       })
       .catch(() => {
         const item = localStorage.getItem(`contract_${editId}`);
         if (item) {
           const savedContract = JSON.parse(item);
           setEditingContract(savedContract);
-          setFormData(restoreContractFormData(contrato, savedContract.form_data));
+          setFormData(restoreContractFormData(contrato, savedContract.form_data, customSteps));
         }
       })
       .finally(() => { if (isMounted.current) setEditLoading(false); });
-  }, [editId, contrato]);
+  }, [editId, contrato, customSteps]);
 
   useEffect(() => {
     if (editLoading) return;
@@ -192,18 +198,18 @@ export default function Wizard() {
     }
   }, [generating, currentStep, steps.length, contract, provincia, formData, storageKey, navigate, editId, editingContract]);
 
-  if (!contract) {
+  if ((contractsLoading && !contract) || editLoading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
-        <p className="text-muted-foreground">Contrato no encontrado</p>
+        <div className="w-8 h-8 border-4 border-accent/20 border-t-accent rounded-full animate-spin" />
       </div>
     );
   }
 
-  if (stepsLoading || editLoading) {
+  if (!contract) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-accent/20 border-t-accent rounded-full animate-spin" />
+        <p className="text-muted-foreground">Contrato no encontrado</p>
       </div>
     );
   }
@@ -258,13 +264,13 @@ export default function Wizard() {
                 </div>
               ) : (
                 <WizardForm
-                  step={steps[currentStep]}
+                  step={steps[currentStep] || steps[0] || { title: "Datos del contrato", fields: [] }}
                   formData={formData}
                   onChange={setFormData}
                   onNext={handleNext}
                   onBack={() => setCurrentStep((s) => Math.max(0, s - 1))}
                   isFirst={currentStep === 0}
-                  isLast={currentStep === steps.length - 1}
+                  isLast={currentStep >= steps.length - 1}
                   disabled={generating}
                   fieldErrors={fieldErrors}
                   contractSlug={contract.slug}

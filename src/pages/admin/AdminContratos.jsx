@@ -1,18 +1,22 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CATEGORIES } from "@/lib/contractsData";
-import { Search, Trash2, Clock, MapPin, FileText } from "lucide-react";
+import { parseContractText } from "@/lib/contractParser";
+import LiteralContractText from "@/components/wizard/LiteralContractText";
+import { Search, Trash2, Clock, MapPin, FileText, Eye, User } from "lucide-react";
 
 const statusMap = {
   draft: { label: "Borrador", className: "bg-muted text-muted-foreground border-border" },
   pending_payment: { label: "Pendiente", className: "bg-amber-50 text-amber-800 border-amber-200" },
   paid: { label: "Pagado", className: "bg-emerald-50 text-emerald-800 border-emerald-200" },
   downloaded: { label: "Descargado", className: "bg-blue-50 text-blue-800 border-blue-200" },
+  signed: { label: "Firmado", className: "bg-indigo-50 text-indigo-800 border-indigo-200" },
 };
 
 export default function AdminContratos() {
@@ -20,11 +24,23 @@ export default function AdminContratos() {
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState("all");
   const [filterCat, setFilterCat] = useState("all");
+  const [viewingContract, setViewingContract] = useState(null);
 
   const { data: contracts = [], isLoading } = useQuery({
     queryKey: ["admin-all-contracts"],
     queryFn: () => base44.entities.GeneratedContract.list("-created_at", 500),
   });
+
+  const { data: users = [] } = useQuery({
+    queryKey: ["admin-contracts-users"],
+    queryFn: () => base44.entities.User.list("-created_at", 500),
+  });
+
+  const userMap = useMemo(() => {
+    const map = new Map();
+    users.forEach((u) => map.set(u.id, u));
+    return map;
+  }, [users]);
 
   const deleteMutation = useMutation({
     mutationFn: (id) => base44.entities.GeneratedContract.delete(id),
@@ -32,11 +48,14 @@ export default function AdminContratos() {
   });
 
   const filtered = contracts.filter((c) => {
+    const owner = userMap.get(c.created_by_id);
+    const ownerLabel = owner ? `${owner.email} ${owner.name || ""}` : c.created_by_id || "";
     const q = search.toLowerCase();
-    const matchSearch = !search ||
+    const matchSearch =
+      !search ||
       c.template_name?.toLowerCase().includes(q) ||
       c.province?.toLowerCase().includes(q) ||
-      c.created_by_id?.toLowerCase().includes(q) ||
+      ownerLabel.toLowerCase().includes(q) ||
       c.category?.toLowerCase().includes(q);
     const matchStatus = filterStatus === "all" || c.status === filterStatus;
     const matchCat = filterCat === "all" || c.category === filterCat;
@@ -57,13 +76,13 @@ export default function AdminContratos() {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
             className="pl-9 w-72"
-            placeholder="Buscar por nombre, cliente o provincia..."
+            placeholder="Buscar por contrato, cliente o provincia..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
         <select
-          className="border border-border bg-background text-sm px-3 py-2 text-foreground"
+          className="border border-border bg-background text-sm px-3 py-2 text-foreground rounded-md"
           value={filterStatus}
           onChange={(e) => setFilterStatus(e.target.value)}
         >
@@ -72,9 +91,10 @@ export default function AdminContratos() {
           <option value="pending_payment">Pendiente de pago</option>
           <option value="paid">Pagado</option>
           <option value="downloaded">Descargado</option>
+          <option value="signed">Firmado</option>
         </select>
         <select
-          className="border border-border bg-background text-sm px-3 py-2 text-foreground"
+          className="border border-border bg-background text-sm px-3 py-2 text-foreground rounded-md"
           value={filterCat}
           onChange={(e) => setFilterCat(e.target.value)}
         >
@@ -95,6 +115,8 @@ export default function AdminContratos() {
           )}
           {filtered.map((c) => {
             const s = statusMap[c.status] || statusMap.draft;
+            const owner = userMap.get(c.created_by_id);
+            const ownerDisplay = owner?.email || (String(c.created_by_id || "").startsWith("guest") ? "Invitado" : c.created_by_id || "—");
             return (
               <div key={c.id} className="px-5 py-4 flex items-center justify-between hover:bg-secondary/30 transition-colors">
                 <div className="flex items-center gap-4 min-w-0">
@@ -110,16 +132,28 @@ export default function AdminContratos() {
                       <span className="text-xs text-muted-foreground flex items-center gap-1">
                         <Clock className="w-3 h-3" /> {new Date(c.created_at).toLocaleDateString("es-AR")}
                       </span>
-                      <span className="text-xs text-muted-foreground">{c.created_by}</span>
+                      <span className="text-xs text-muted-foreground flex items-center gap-1">
+                        <User className="w-3 h-3" /> {ownerDisplay}
+                      </span>
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-3 ml-4 shrink-0">
+                <div className="flex items-center gap-2 ml-4 shrink-0">
                   <Badge className={`text-xs border ${s.className}`}>{s.label}</Badge>
                   <Button
                     variant="ghost"
                     size="icon"
+                    className="w-8 h-8 text-muted-foreground hover:text-foreground"
+                    title="Ver documento"
+                    onClick={() => setViewingContract(c)}
+                  >
+                    <Eye className="w-4 h-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
                     className="w-8 h-8 text-muted-foreground hover:text-destructive"
+                    title="Eliminar contrato"
                     onClick={() => confirm("¿Eliminar este contrato?") && deleteMutation.mutate(c.id)}
                   >
                     <Trash2 className="w-4 h-4" />
@@ -130,6 +164,24 @@ export default function AdminContratos() {
           })}
         </div>
       </Card>
+
+      <Dialog open={Boolean(viewingContract)} onOpenChange={(open) => !open && setViewingContract(null)}>
+        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{viewingContract?.template_name}</DialogTitle>
+          </DialogHeader>
+          {viewingContract && (
+            <div className="mt-2 bg-white border border-border rounded-lg p-6">
+              <LiteralContractText
+                text={parseContractText(viewingContract.generated_text || "")}
+                contract={viewingContract}
+                formData={viewingContract.form_data || {}}
+                showSignatures={false}
+              />
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

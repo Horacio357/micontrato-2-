@@ -243,11 +243,15 @@ function createMemoryStore() {
       created_at: new Date(),
       updated_at: new Date()
     })),
-    waitlistEmail: []
+    waitlistEmail: [],
+    appSetting: []
   };
 
   const matches = (item, where = {}) =>
-    Object.entries(where).every(([k, v]) => {
+    Object.entries(where || {}).every(([k, v]) => {
+      if (k === 'OR' && Array.isArray(v)) {
+        return v.some((subWhere) => matches(item, subWhere));
+      }
       if (v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Date)) {
         if ('in' in v) return Array.isArray(v.in) && v.in.includes(item[k]);
         if ('not' in v) return item[k] !== v.not;
@@ -307,6 +311,25 @@ function createMemoryStore() {
         return items[idx];
       }
       return null;
+    },
+    upsert: async ({ where, update, create }) => {
+      const items = store[modelName] || [];
+      const idx = items.findIndex((item) =>
+        Object.entries(where || {}).every(([k, v]) => item[k] === v)
+      );
+      if (idx !== -1) {
+        items[idx] = { ...items[idx], ...update, updated_at: new Date() };
+        return items[idx];
+      }
+      const newItem = {
+        created_at: new Date(),
+        updated_at: new Date(),
+        ...create,
+        id: create.id || `mem_${modelName}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
+      };
+      if (!store[modelName]) store[modelName] = [];
+      store[modelName].unshift(newItem);
+      return newItem;
     },
     delete: async ({ where }) => {
       const items = store[modelName] || [];

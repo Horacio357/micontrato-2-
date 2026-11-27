@@ -195,9 +195,10 @@ export function prepareContractPayload(contractSlug, formData) {
   return payload;
 }
 
-export function restoreContractFormData(contractSlug, formData) {
+export function restoreContractFormData(contractSlug, formData, customSteps = null) {
   const restored = { ...(formData || {}) };
-  const fields = getContractSteps(contractSlug).flatMap((step) => step.fields);
+  const stepsToUse = Array.isArray(customSteps) && customSteps.length > 0 ? customSteps : getContractSteps(contractSlug);
+  const fields = stepsToUse.flatMap((step) => step.fields || []);
   CONTRACT_DATE_GROUPS.forEach(({ name, parts }) => {
     if (!fields.some((field) => field.name === name)) return;
     const [day, month, year] = parts.map((key) => restored[key]);

@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import { AlignmentType, Document, Footer, PageNumber, Packer, Paragraph, TextRun } from 'docx';
 import { prisma } from '../db.js';
 import { buildStrictContract } from '../services/contractGenerator.js';
+import { getProSubscriptionPrice, setProSubscriptionPrice } from '../services/appSettings.js';
 import { Resend } from 'resend';
 import Stripe from 'stripe';
 
@@ -59,7 +60,7 @@ router.post('/generateContractAI', async (req, res) => {
       return res.status(400).json({ error: "Faltan datos requeridos: contractSlug, province, formData" });
     }
 
-    const contract = await buildStrictContract(contractSlug, formData);
+    const contract = await buildStrictContract(contractSlug, formData, { province });
     if (!contract) {
       return res.status(404).json({ error: `No se encontró una plantilla estricta para "${contractSlug}".` });
     }
@@ -428,6 +429,7 @@ router.post('/createStripeCheckout', async (req, res) => {
     // Si Stripe está configurado con clave secreta, creamos Checkout Session real
     if (stripe) {
       if (type === 'subscription') {
+        const proPrice = await getProSubscriptionPrice();
         const session = await stripe.checkout.sessions.create({
           customer_email: user.email,
           payment_method_types: ['card'],
@@ -440,7 +442,7 @@ router.post('/createStripeCheckout', async (req, res) => {
                   name: 'miContratos - Plan Profesional Ilimitado',
                   description: 'Descargas ilimitadas de contratos en Word/PDF, firmas digitales y certificados',
                 },
-                unit_amount: 999000, // $9.990 ARS (en centavos)
+                unit_amount: Math.round(proPrice * 100), // en centavos
                 recurring: { interval: 'month' },
               },
               quantity: 1,
@@ -786,6 +788,27 @@ router.post('/simulatePayment', async (req, res) => {
     return res.json({ success: true, contractId, type, status: 'paid', subscription_status: user.subscription_status || 'none' });
   } catch (error) {
     return res.status(500).json({ error: error.message });
+  }
+});
+
+// 11. publicConfig & updateSubscriptionPrice
+const handlePublicConfig = async (_req, res) => {
+  const pro_subscription_price = await getProSubscriptionPrice();
+  return res.json({ pro_subscription_price });
+};
+
+router.get('/publicConfig', handlePublicConfig);
+router.post('/publicConfig', handlePublicConfig);
+
+router.post('/updateSubscriptionPrice', async (req, res) => {
+  try {
+    if (!isAdmin(req.user)) {
+      return res.status(403).json({ error: 'Acceso denegado. Se requiere rol de administrador.' });
+    }
+    const price = await setProSubscriptionPrice(req.body?.price);
+    return res.json({ ok: true, pro_subscription_price: price });
+  } catch (error) {
+    return res.status(400).json({ error: error.message });
   }
 });
 

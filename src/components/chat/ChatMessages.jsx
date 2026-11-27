@@ -53,7 +53,7 @@ export default function ChatMessages({ messages }) {
               </div>
             )}
             <div
-              className={`max-w-[80%] rounded-2xl px-4 py-2.5 ${
+              className={`max-w-[85%] rounded-2xl px-4 py-2.5 break-words ${
                 isUser
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted text-foreground"
@@ -70,6 +70,11 @@ export default function ChatMessages({ messages }) {
                       ol: ({ children }) => <ol className="my-1 ml-3 list-decimal">{children}</ol>,
                       li: ({ children }) => <li className="my-0.5 text-sm">{children}</li>,
                       strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+                      code: ({ children }) => (
+                        <code className="px-1 py-0.5 rounded bg-background/80 text-xs font-mono break-all">
+                          {children}
+                        </code>
+                      ),
                       a: ({ children, ...props }) => (
                         <a {...props} className="text-accent underline" target="_blank" rel="noopener noreferrer">
                           {children}

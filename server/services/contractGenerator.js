@@ -1,6 +1,7 @@
 import comercialV9Json from './templates/comercial-v9.js';
 import viviendaV9Json from './templates/vivienda-v9.js';
 import temporariaV9Json from './templates/temporaria-v9.js';
+import { prisma } from '../db.js';
 
 const PROVINCE_NAMES = {
   "caba": "Ciudad Autónoma de Buenos Aires",
@@ -457,15 +458,83 @@ function interpolate(template, formData, fieldMap) {
   });
 }
 
-export async function buildStrictContract(slug, formData) {
-  const template = slug === "locacion-comercial"
+function formatGeneratedOutput(rawGeneratedText, missingFields, fieldMap) {
+  const titleIsCentered = rawGeneratedText.startsWith("[CENTRAR]");
+  const generated_text = rawGeneratedText.replace(/^\[CENTRAR\]/, "");
+  const document_blocks = generated_text.split(/\n\s*\n+/).filter(Boolean).map((content, index) => ({
+    type: index === 0 && (titleIsCentered || (content.trim().length < 100 && content.trim() === content.trim().toUpperCase() && /[A-ZÁÉÍÓÚÑ]/.test(content))) ? "title" : "paragraph",
+    content,
+  }));
+
+  return { generated_text, document_blocks, missing_fields: missingFields, field_map: fieldMap };
+}
+
+async function buildCustomDbContract(slug, formData = {}, extraContext = {}) {
+  const dbTemplate = await prisma.contractTemplate.findFirst({
+    where: { OR: [{ slug }, { id: slug }] },
+  }).catch(() => null);
+  if (!dbTemplate) return null;
+
+  const templateText =
+    typeof dbTemplate.template_blocks?.text === "string"
+      ? dbTemplate.template_blocks.text
+      : (typeof dbTemplate.template_text === "string" ? dbTemplate.template_text : "");
+  if (!templateText.trim()) return null;
+
+  const steps = Array.isArray(dbTemplate.input_schema?.steps)
+    ? dbTemplate.input_schema.steps
+    : (Array.isArray(dbTemplate.form_steps) ? dbTemplate.form_steps : []);
+
+  const provinceSlug = extraContext.province || "";
+  const provinceDisplay = PROVINCE_NAMES[provinceSlug] || provinceSlug || "";
+  const mergedData = {
+    ...(provinceDisplay ? { provincia: provinceDisplay, jurisdiccion: provinceDisplay } : {}),
+    ...(formData || {}),
+  };
+
+  const field_map = {
+    provincia: ["provincia"],
+    jurisdiccion: ["jurisdiccion"],
+  };
+  const requiredFields = [];
+
+  steps.forEach((step) => {
+    (step.fields || []).forEach((field) => {
+      if (!field?.name) return;
+      field_map[field.name] = [field.name];
+      if (field.required) requiredFields.push(field.name);
+    });
+  });
+
+  // Asegurar que variables escritas en el texto base resuelvan aunque no estuvieran listadas
+  const placeholders = templateText.match(/\{\{\s*(?:escribir_en_letras\()?\s*([\w.]+)\s*\)?\s*\}\}/g) || [];
+  placeholders.forEach((token) => {
+    const match = token.match(/([\w.]+)/);
+    const key = match?.[1];
+    if (key && key !== "escribir_en_letras" && !field_map[key]) {
+      field_map[key] = [key];
+    }
+  });
+
+  const missingFields = requiredFields.filter(
+    (fieldName) => resolveValue(fieldName, mergedData, field_map) === null
+  );
+  const rawGeneratedText = interpolate(templateText, mergedData, field_map);
+  return formatGeneratedOutput(rawGeneratedText, missingFields, field_map);
+}
+
+export async function buildStrictContract(slug, formData, extraContext = {}) {
+  const builtInTemplate = slug === "locacion-comercial"
     ? getCommercialV9Template()
     : slug === "locacion-vivienda"
       ? getViviendaV9Template()
       : slug === "locacion-temporaria-turistica"
         ? getTemporariaV9Template()
         : STRICT_TEMPLATES[slug];
-  if (!template) return null;
+  if (!builtInTemplate) {
+    return buildCustomDbContract(slug, formData, extraContext);
+  }
+  const template = builtInTemplate;
 
   let templateText = template.template_text;
 
@@ -637,12 +706,9 @@ export async function buildStrictContract(slug, formData) {
   }
 
   const rawGeneratedText = interpolate(templateText, formData, template.field_map);
-  const titleIsCentered = rawGeneratedText.startsWith("[CENTRAR]");
-  const generated_text = rawGeneratedText.replace(/^\[CENTRAR\]/, "");
-  const document_blocks = generated_text.split(/\n\s*\n+/).filter(Boolean).map((content, index) => ({
-    type: index === 0 && (titleIsCentered || (content.trim().length < 100 && content.trim() === content.trim().toUpperCase() && /[A-ZÁÉÍÓÚÑ]/.test(content))) ? "title" : "paragraph",
-    content,
-  }));
-
-  return { generated_text, document_blocks, missing_fields: [...missingRequiredFields(template, formData), ...conditionalMissing], field_map: template.field_map };
+  return formatGeneratedOutput(
+    rawGeneratedText,
+    [...missingRequiredFields(template, formData), ...conditionalMissing],
+    template.field_map
+  );
 }

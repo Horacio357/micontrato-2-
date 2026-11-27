@@ -111,6 +111,74 @@ function stripProtectedContractFields(payload) {
   return payload;
 }
 
+async function prepareContractTemplatePayload(rawPayload, payload, existing = null) {
+  if (payload.slug !== undefined) {
+    const cleanSlug = String(payload.slug || '')
+      .toLowerCase()
+      .trim()
+      .replace(/\s+/g, '-')
+      .replace(/[^a-z0-9-]/g, '')
+      .slice(0, 80);
+    if (!cleanSlug) {
+      const err = new Error('El slug de la plantilla es obligatorio');
+      err.status = 400;
+      throw err;
+    }
+    const conflict = await prisma.contractTemplate.findUnique({ where: { slug: cleanSlug } });
+    if (conflict && (!existing || conflict.id !== existing.id)) {
+      const err = new Error(`Ya existe una plantilla con el slug "${cleanSlug}"`);
+      err.status = 400;
+      throw err;
+    }
+    payload.slug = cleanSlug;
+  }
+
+  if (payload.price !== undefined) {
+    const parsedPrice = Number(payload.price);
+    payload.price = Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : (existing?.price ?? 4990);
+  }
+
+  const hasSchemaMeta =
+    'form_steps' in rawPayload ||
+    'when_to_use' in rawPayload ||
+    'estimated_time' in rawPayload ||
+    'available_provinces' in rawPayload ||
+    'input_schema' in rawPayload;
+
+  if (hasSchemaMeta) {
+    const prevSchema = existing?.input_schema && typeof existing.input_schema === 'object' ? existing.input_schema : {};
+    const incomingSchema = rawPayload.input_schema && typeof rawPayload.input_schema === 'object' ? rawPayload.input_schema : {};
+    const nextSchema = { ...prevSchema, ...incomingSchema };
+
+    if ('form_steps' in rawPayload) {
+      nextSchema.steps = Array.isArray(rawPayload.form_steps) ? rawPayload.form_steps : [];
+    }
+    if ('when_to_use' in rawPayload) {
+      nextSchema.when_to_use = String(rawPayload.when_to_use || '');
+    }
+    if ('estimated_time' in rawPayload) {
+      const parsedTime = Number(rawPayload.estimated_time);
+      nextSchema.estimated_time = Number.isFinite(parsedTime) && parsedTime > 0 ? parsedTime : null;
+    }
+    if ('available_provinces' in rawPayload) {
+      nextSchema.available_provinces = Array.isArray(rawPayload.available_provinces) ? rawPayload.available_provinces : [];
+    }
+    payload.input_schema = nextSchema;
+  }
+
+  if ('template_text' in rawPayload || 'template_blocks' in rawPayload) {
+    const prevBlocks = existing?.template_blocks && typeof existing.template_blocks === 'object' ? existing.template_blocks : {};
+    const incomingBlocks = rawPayload.template_blocks && typeof rawPayload.template_blocks === 'object' ? rawPayload.template_blocks : {};
+    const nextBlocks = { ...prevBlocks, ...incomingBlocks };
+    if ('template_text' in rawPayload) {
+      nextBlocks.text = String(rawPayload.template_text || '');
+    }
+    payload.template_blocks = nextBlocks;
+  }
+
+  return payload;
+}
+
 function formatEntityOutput(entityName, item) {
   if (!item) return item;
   if (entityName === 'User') {
@@ -122,6 +190,24 @@ function formatEntityOutput(entityName, item) {
       ...item,
       key: item.document_type || item.key,
       document_type: item.document_type || item.key,
+    };
+  }
+  if (entityName === 'ContractTemplate') {
+    const schema = item.input_schema && typeof item.input_schema === 'object' ? item.input_schema : {};
+    const blocks = item.template_blocks && typeof item.template_blocks === 'object' ? item.template_blocks : {};
+    return {
+      ...item,
+      when_to_use: schema.when_to_use ?? item.when_to_use ?? '',
+      estimated_time: schema.estimated_time ?? item.estimated_time ?? null,
+      available_provinces: Array.isArray(schema.available_provinces)
+        ? schema.available_provinces
+        : (Array.isArray(item.available_provinces) ? item.available_provinces : undefined),
+      form_steps: Array.isArray(schema.steps)
+        ? schema.steps
+        : (Array.isArray(item.form_steps) ? item.form_steps : []),
+      template_text: typeof blocks.text === 'string'
+        ? blocks.text
+        : (typeof item.template_text === 'string' ? item.template_text : ''),
     };
   }
   return item;
@@ -298,8 +384,13 @@ router.post('/:entity', async (req, res) => {
       if (entityName === 'ContractFeedback' && req.user) payload.user_id = req.user.id;
     }
 
+    if (entityName === 'ContractTemplate') {
+      await prepareContractTemplatePayload(req.body || {}, payload, null);
+      if (payload.is_active === undefined) payload.is_active = true;
+    }
+
     const created = await model.create({ data: payload });
-    res.json(created);
+    res.json(formatEntityOutput(entityName, created));
   } catch (error) {
     console.error(`Error al crear entidad ${req.params.entity}:`, error);
     res.status(error.status || 500).json({ error: error.message || 'Error al guardar en la base de datos' });
@@ -324,13 +415,25 @@ router.put('/:entity/:id', async (req, res) => {
       }
       stripProtectedContractFields(payload);
     }
+
+    if (entityName === 'ContractTemplate') {
+      const existing = await model.findUnique({ where: { id: req.params.id } });
+      if (!existing) return res.status(404).json({ error: 'Plantilla no encontrada' });
+      await prepareContractTemplatePayload(req.body || {}, payload, existing);
+    }
+
+    if (entityName === 'User' && req.params.id === req.user?.id && payload.role && payload.role !== 'admin') {
+      return res.status(400).json({ error: 'No podés quitarte el rol de administrador a vos mismo.' });
+    }
+
     delete payload.id;
 
     const updated = await model.update({
       where: { id: req.params.id },
       data: payload,
     });
-    res.json(updated);
+    if (!updated) return res.status(404).json({ error: 'Item no encontrado' });
+    res.json(formatEntityOutput(entityName, updated));
   } catch (error) {
     console.error(`Error update ${req.params.entity}:`, error);
     res.status(error.status || 500).json({ error: error.message });

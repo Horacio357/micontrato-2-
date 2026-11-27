@@ -188,6 +188,39 @@ router.post('/login', async (req, res) => {
   }
 });
 
+router.post('/admin/users', requireAdmin, async (req, res) => {
+  try {
+    const { email, password, name, role = 'admin', subscription_status = 'none' } = req.body || {};
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email y contraseña requeridos' });
+    }
+    if (String(password).length < 6) {
+      return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres' });
+    }
+    const normalizedEmail = String(email).toLowerCase().trim();
+    const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+    if (existing) {
+      return res.status(400).json({ error: 'Ya existe una cuenta registrada con ese email' });
+    }
+    const allowedRole = role === 'admin' ? 'admin' : 'user';
+    const allowedSub = subscription_status === 'active' ? 'active' : 'none';
+    const hashedPassword = await bcrypt.hash(String(password), 10);
+    const created = await prisma.user.create({
+      data: {
+        email: normalizedEmail,
+        password: hashedPassword,
+        name: String(name || '').trim() || normalizedEmail.split('@')[0],
+        role: allowedRole,
+        subscription_status: allowedRole === 'admin' ? 'active' : allowedSub,
+      },
+    });
+    const { password: _, ...safeUser } = created;
+    return res.json(safeUser);
+  } catch (error) {
+    return res.status(500).json({ error: formatAuthError(error) });
+  }
+});
+
 router.post('/logout', (req, res) => {
   res.json({ ok: true });
 });

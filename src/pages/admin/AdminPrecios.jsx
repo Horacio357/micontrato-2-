@@ -5,7 +5,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Save, Check } from "lucide-react";
-
+import { useProSubscriptionPrice } from "@/hooks/useDynamicContracts";
 import { toast } from "sonner";
 
 const CATEGORY_LABELS = {
@@ -17,7 +17,9 @@ const CATEGORY_LABELS = {
 
 export default function AdminPrecios() {
   const queryClient = useQueryClient();
+  const currentProPrice = useProSubscriptionPrice();
   const [prices, setPrices] = useState({});
+  const [proPriceInput, setProPriceInput] = useState("");
   const [saved, setSaved] = useState(false);
 
   const { data: templates = [], isLoading } = useQuery({
@@ -29,13 +31,17 @@ export default function AdminPrecios() {
     if (Array.isArray(templates) && templates.length > 0) {
       setPrices((prev) => {
         const initial = Object.fromEntries(templates.map((t) => [t.id, t.price ?? ""]));
-        // Solo sobrescribe si no se estaba editando ya
         return Object.keys(prev).length === 0 ? initial : { ...initial, ...prev };
       });
     }
   }, [templates]);
 
-  // Group by category
+  useEffect(() => {
+    if (currentProPrice && proPriceInput === "") {
+      setProPriceInput(String(currentProPrice));
+    }
+  }, [currentProPrice, proPriceInput]);
+
   const byCategory = templates.reduce((acc, t) => {
     const cat = t.category || "civil";
     if (!acc[cat]) acc[cat] = [];
@@ -45,18 +51,24 @@ export default function AdminPrecios() {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      await Promise.all(
-        templates.map((t) => {
-          const parsed = Number(prices[t.id]);
-          const nextPrice = Number.isFinite(parsed) && parsed > 0 ? parsed : t.price;
-          return base44.entities.ContractTemplate.update(t.id, { price: nextPrice });
-        })
-      );
+      const updates = templates.map((t) => {
+        const parsed = Number(prices[t.id]);
+        const nextPrice = Number.isFinite(parsed) && parsed > 0 ? parsed : t.price;
+        return base44.entities.ContractTemplate.update(t.id, { price: nextPrice });
+      });
+
+      const parsedPro = Number(proPriceInput);
+      if (Number.isFinite(parsedPro) && parsedPro > 0 && parsedPro !== currentProPrice) {
+        updates.push(base44.functions.invoke("updateSubscriptionPrice", { price: parsedPro }));
+      }
+
+      await Promise.all(updates);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-templates-precios"] });
       queryClient.invalidateQueries({ queryKey: ["admin-templates"] });
       queryClient.invalidateQueries({ queryKey: ["public-contract-templates"] });
+      queryClient.invalidateQueries({ queryKey: ["public-pro-price"] });
       toast.success("Precios actualizados correctamente");
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -76,7 +88,7 @@ export default function AdminPrecios() {
         <div>
           <p className="text-xs uppercase tracking-widest text-muted-foreground mb-1">Admin</p>
           <h1 className="font-display text-4xl font-semibold text-foreground">Precios</h1>
-          <p className="text-sm text-muted-foreground mt-1">Administrá el precio de cada plantilla</p>
+          <p className="text-sm text-muted-foreground mt-1">Administrá el precio de cada plantilla y el Plan Pro</p>
         </div>
         <Button
           onClick={() => saveMutation.mutate()}
@@ -94,6 +106,32 @@ export default function AdminPrecios() {
       </div>
 
       <div className="space-y-6">
+        {/* Suscripción Plan Pro */}
+        <Card className="border border-border">
+          <div className="px-6 py-4 border-b border-border bg-secondary/30">
+            <p className="text-sm font-semibold text-foreground">Suscripción mensual</p>
+          </div>
+          <div className="px-6 py-4 flex items-center justify-between gap-4">
+            <div className="flex-1 min-w-0 mr-4">
+              <p className="text-sm font-medium text-foreground">Plan Profesional Ilimitado</p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Habilita descargas ilimitadas de todos los modelos por mes calendario en Stripe Checkout
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-sm text-muted-foreground">$</span>
+              <Input
+                type="number"
+                step="any"
+                value={proPriceInput}
+                onChange={(e) => setProPriceInput(e.target.value)}
+                className="w-28 text-right"
+              />
+              <span className="text-xs text-muted-foreground">ARS / mes</span>
+            </div>
+          </div>
+        </Card>
+
         {Object.entries(CATEGORY_LABELS).map(([cat, label]) => {
           const catTemplates = byCategory[cat] || [];
           if (catTemplates.length === 0) return null;
@@ -113,6 +151,7 @@ export default function AdminPrecios() {
                       <span className="text-sm text-muted-foreground">$</span>
                       <Input
                         type="number"
+                        step="any"
                         value={prices[t.id] ?? ""}
                         onChange={(e) => setPrices((p) => ({ ...p, [t.id]: e.target.value }))}
                         className="w-28 text-right"

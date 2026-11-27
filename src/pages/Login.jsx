@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
 import { useAuth } from '@/lib/AuthContext';
 import { toast } from 'sonner';
-import { ShieldCheck, UserCheck, ArrowRight, FileText, AlertCircle } from 'lucide-react';
+import { ShieldCheck, UserCheck, ArrowRight, FileText, AlertCircle, Sparkles } from 'lucide-react';
 import Navbar from '@/components/landing/Navbar';
 
 export default function Login() {

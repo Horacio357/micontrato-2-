@@ -136,7 +136,7 @@ export default function WizardForm({ step, formData, onChange, onNext, onBack, i
                   <SelectValue placeholder="Seleccioná una opción" />
                 </SelectTrigger>
                 <SelectContent>
-                  {field.options?.map((opt) => (
+                  {field.options?.filter((opt) => typeof opt === "string" && opt.trim() !== "").map((opt) => (
                     <SelectItem key={opt} value={opt}>
                       {opt}
                     </SelectItem>

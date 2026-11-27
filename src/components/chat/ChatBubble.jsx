@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { base44 } from "@/api/base44Client";
-import { MessageCircle, X, Send, Loader2 } from "lucide-react";
+import { MessageCircle, X, Send, Loader2, Calculator, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { formatCalculationExchange } from "@/lib/tnaCalculator";
 import ChatMessages from "./ChatMessages";
+import TnaCalculatorPanel from "./TnaCalculatorPanel";
 
 export default function ChatBubble() {
   const [open, setOpen] = useState(false);
@@ -14,7 +16,15 @@ export default function ChatBubble() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [subscribed, setSubscribed] = useState(false);
+  const [showCalculator, setShowCalculator] = useState(false);
   const [quota, setQuota] = useState({ remaining: 10, limit: 10, limit_reached: false });
+  const messagesEndRef = useRef(null);
+
+  useEffect(() => {
+    if (open) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+  }, [open, messages.length, sending, showCalculator]);
 
   const syncQuotaFromServer = async () => {
     try {
@@ -31,14 +41,32 @@ export default function ChatBubble() {
     }
   };
 
+  const ensureSubscribed = (conv) => {
+    if (subscribed || !conv) return;
+    setSubscribed(true);
+    base44.agents.subscribeToConversation(conv.id, (data) => {
+      setMessages([...(data.messages || [])]);
+      if (data.quota) {
+        setQuota({
+          remaining: data.quota.remaining ?? 10,
+          limit: data.quota.limit || 10,
+          limit_reached: Boolean(data.quota.limit_reached),
+        });
+      }
+      setSending(false);
+    });
+  };
+
   const startConversation = async () => {
-    if (conversation) return;
+    if (conversation) return conversation;
     const conv = await base44.agents.createConversation({
       agent_name: "contract_assistant",
       metadata: { name: "Asistencia" },
     });
     setConversation(conv);
     setMessages(conv.messages || []);
+    ensureSubscribed(conv);
+    return conv;
   };
 
   const handleToggle = async () => {
@@ -50,33 +78,18 @@ export default function ChatBubble() {
     await Promise.all([startConversation(), syncQuotaFromServer()]);
   };
 
-  const handleSend = async () => {
-    if (!input.trim() || sending || !conversation || quota.limit_reached) return;
+  const sendUserMessage = async (textToSend) => {
+    const trimmed = String(textToSend || "").trim();
+    if (!trimmed || sending || !conversation || quota.limit_reached) return;
     setSending(true);
-    const msg = input;
-    setInput("");
+    setShowCalculator(false);
+    ensureSubscribed(conversation);
 
-    // Subscribe before dispatching message so the first reply is never missed
-    if (!subscribed) {
-      setSubscribed(true);
-      base44.agents.subscribeToConversation(conversation.id, (data) => {
-        setMessages([...(data.messages || [])]);
-        if (data.quota) {
-          setQuota({
-            remaining: data.quota.remaining ?? 10,
-            limit: data.quota.limit || 10,
-            limit_reached: Boolean(data.quota.limit_reached),
-          });
-        }
-        setSending(false);
-      });
-    }
-
-    // Optimistic update
-    setMessages((prev) => [...prev, { role: "user", content: msg }]);
+    // Actualización optimista en pantalla
+    setMessages((prev) => [...prev, { role: "user", content: trimmed }]);
 
     try {
-      const updated = await base44.agents.addMessage(conversation, { role: "user", content: msg });
+      const updated = await base44.agents.addMessage(conversation, { role: "user", content: trimmed });
       if (updated?.messages) {
         setMessages([...updated.messages]);
       }
@@ -90,6 +103,26 @@ export default function ChatBubble() {
     } finally {
       setSending(false);
     }
+  };
+
+  const handleSend = async () => {
+    const msg = input;
+    if (!msg.trim() || sending || !conversation || quota.limit_reached) return;
+    setInput("");
+    await sendUserMessage(msg);
+  };
+
+  const handleInsertCalculation = (result) => {
+    const exchange = formatCalculationExchange(result);
+    if (!exchange || !conversation) return;
+    ensureSubscribed(conversation);
+    const updated = base44.agents.appendLocalExchange(
+      conversation,
+      exchange.userPrompt,
+      exchange.assistantReply
+    );
+    setMessages([...(updated.messages || [])]);
+    setShowCalculator(false);
   };
 
   const handleKeyDown = (e) => {
@@ -106,6 +139,7 @@ export default function ChatBubble() {
         initial={{ scale: 0 }}
         animate={{ scale: 1 }}
         onClick={handleToggle}
+        aria-label={open ? "Cerrar asistente" : "Abrir asistente"}
         className="fixed bottom-6 right-6 z-50 w-14 h-14 rounded-full bg-accent text-accent-foreground shadow-xl hover:shadow-2xl hover:scale-105 transition-all flex items-center justify-center"
       >
         {open ? <X className="w-6 h-6" /> : <MessageCircle className="w-6 h-6" />}
@@ -118,20 +152,20 @@ export default function ChatBubble() {
             initial={{ opacity: 0, y: 20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            className="fixed bottom-6 right-6 z-50 w-[380px] max-w-[calc(100vw-3rem)] h-[520px] bg-card rounded-2xl shadow-2xl border border-border flex flex-col overflow-hidden"
+            className="fixed bottom-6 right-6 z-50 w-[380px] max-w-[calc(100vw-3rem)] h-[560px] max-h-[85vh] bg-card rounded-2xl shadow-2xl border border-border flex flex-col overflow-hidden"
           >
             {/* Header */}
-            <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-primary text-primary-foreground rounded-t-2xl">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-primary text-primary-foreground rounded-t-2xl shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-full bg-accent flex items-center justify-center">
                   <MessageCircle className="w-4 h-4 text-accent-foreground" />
                 </div>
                 <div>
                   <p className="text-sm font-semibold">Asistente micontratos</p>
-                  <p className="text-xs opacity-70">Uso de la app · {quota.remaining}/{quota.limit} consultas</p>
+                  <p className="text-xs opacity-70">App y TNA · {quota.remaining}/{quota.limit} consultas</p>
                 </div>
               </div>
-              <button onClick={() => setOpen(false)} className="hover:opacity-70 transition-opacity">
+              <button onClick={() => setOpen(false)} aria-label="Minimizar chat" className="hover:opacity-70 transition-opacity">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -153,13 +187,51 @@ export default function ChatBubble() {
                   </div>
                 </div>
               )}
+              <div ref={messagesEndRef} />
             </ScrollArea>
 
+            {/* Calculadora interactiva de TNA */}
+            {showCalculator && (
+              <TnaCalculatorPanel
+                onClose={() => setShowCalculator(false)}
+                onInsertResult={handleInsertCalculation}
+              />
+            )}
+
             {/* Input / Footer */}
-            <div className="px-4 pb-4 pt-2 border-t border-border space-y-2">
+            <div className="px-4 pb-3.5 pt-2 border-t border-border space-y-2 shrink-0">
+              {/* Opciones rápidas */}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setShowCalculator((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                    showCalculator
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-secondary/60 hover:bg-secondary text-foreground border-border"
+                  }`}
+                >
+                  <Calculator className="w-3 h-3" />
+                  <span>Calcular TNA / Interés</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={quota.limit_reached || sending || !conversation}
+                  onClick={() =>
+                    sendUserMessage(
+                      "Haceme un ejemplo práctico con un plazo fijo o inversión en Argentina usando TNA, TEA y TEM."
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border border-border bg-secondary/60 hover:bg-secondary text-foreground transition-colors disabled:opacity-50"
+                >
+                  <TrendingUp className="w-3 h-3" />
+                  <span>Ejemplo plazo fijo</span>
+                </button>
+              </div>
+
               {quota.limit_reached ? (
                 <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
-                  Alcanzaste el límite de {quota.limit} consultas. Para soporte administrativo escribí a{" "}
+                  Alcanzaste el límite de {quota.limit} consultas IA (podés seguir usando la calculadora TNA). Para soporte administrativo escribí a{" "}
                   <a href="mailto:Admin@micontratos.com" className="font-semibold underline">
                     Admin@micontratos.com
                   </a>
@@ -171,7 +243,7 @@ export default function ChatBubble() {
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    placeholder="Consultá cómo usar la plataforma..."
+                    placeholder="Consultá sobre la app o calculá TNA..."
                     className="flex-1"
                     disabled={!conversation}
                   />
@@ -179,6 +251,7 @@ export default function ChatBubble() {
                     size="icon"
                     onClick={handleSend}
                     disabled={!input.trim() || sending || !conversation}
+                    aria-label="Enviar consulta"
                     className="bg-accent hover:bg-accent/90 text-accent-foreground shrink-0"
                   >
                     {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}

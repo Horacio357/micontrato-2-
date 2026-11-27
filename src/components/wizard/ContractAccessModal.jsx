@@ -12,7 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { base44 } from '@/api/base44Client';
 import { useAuth } from '@/lib/AuthContext';
 import { toast } from 'sonner';
-import { useDynamicContracts } from '@/hooks/useDynamicContracts';
+import { useDynamicContracts, useProSubscriptionPrice } from '@/hooks/useDynamicContracts';
 import {
   Lock,
   CheckCircle2,
@@ -37,6 +37,7 @@ export default function ContractAccessModal({
   const navigate = useNavigate();
   const [loadingAction, setLoadingAction] = useState(false);
   const { contracts: dynamicContracts } = useDynamicContracts();
+  const proPrice = useProSubscriptionPrice();
 
   const contractId = contract?.id;
   const isContractPaid = contract?.status === 'paid' || contract?.status === 'downloaded' || contract?.status === 'signed';
@@ -342,7 +343,7 @@ export default function ContractAccessModal({
                   </div>
                   <h3 className="text-lg font-bold text-foreground">Suscripción Ilimitada</h3>
                   <div className="mt-2 mb-3">
-                    <span className="text-2xl font-extrabold text-foreground">$9.990</span>
+                    <span className="text-2xl font-extrabold text-foreground">${proPrice.toLocaleString('es-AR')}</span>
                     <span className="text-xs text-muted-foreground ml-1">ARS / mes</span>
                   </div>
                   <ul className="text-xs text-slate-600 space-y-1.5 mb-4">

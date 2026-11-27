@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { GoogleGenAI } from '@google/genai';
+import { buildLocalTnaFallbackReply } from '../../src/lib/tnaCalculator.js';
 
 const router = Router();
 
@@ -13,12 +14,14 @@ const LIMIT_REACHED_MESSAGE =
   `Alcanzaste el tope máximo de ${MAX_CHAT_QUERIES_PER_CLIENT} consultas por cliente en el asistente virtual. ` +
   `Por cualquier inconveniente o gestión administrativa, comunicate por correo a **${SUPPORT_EMAIL}**.`;
 
-const SYSTEM_PROMPT = `Sos el asistente virtual exclusivo de soporte de uso de la plataforma **micontratos.com** (Argentina).
+const SYSTEM_PROMPT = `Sos el asistente virtual exclusivo de soporte de uso y cálculo de TNA de la plataforma **micontratos.com** (Argentina).
 
 REGLA PRINCIPAL Y ESTRICTA DE ALCANCE:
-- Respondé ÚNICAMENTE preguntas sobre el funcionamiento específico de la aplicación **micontratos.com** (cómo usarla paso a paso, sus herramientas, formatos, cuenta, pagos, suscripción y firma electrónica).
-- NO respondas preguntas ajenas al uso de la plataforma (temas generales, programación, redacción de contratos personalizados fuera del sistema, asesoramiento legal particular sobre casos judiciales o conflictos concretos, ni ningún otro tema externo).
-- Si el usuario pregunta algo fuera del funcionamiento específico de **micontratos.com**, o plantea cualquier problema administrativo, de cobros, facturas, reembolsos, recuperación de acceso/contraseña o soporte técnico puntual, respondé amablemente que solo asistís con el funcionamiento de la plataforma y que para resolver problemas administrativos o consultas especiales debe comunicarse por email a **${SUPPORT_EMAIL}**.
+- Respondé ÚNICAMENTE preguntas sobre:
+  1) El funcionamiento específico de la aplicación **micontratos.com** (cómo usarla paso a paso, sus herramientas, formatos, cuenta, pagos, suscripción y firma electrónica).
+  2) Explicación y cálculo de **TNA (Tasa Nominal Anual)**, **TEA (Tasa Efectiva Anual)**, **TEM (Tasa Efectiva Mensual)**, interés generado en dinero y ejemplos prácticos con inversiones, plazos fijos en Argentina o contratos de mutuo oneroso.
+- NO respondas preguntas ajenas a estos dos puntos (otros temas generales, programación, redacción de contratos personalizados fuera del sistema, asesoramiento legal particular sobre casos judiciales o conflictos concretos, ni ningún otro tema externo).
+- Si el usuario pregunta algo fuera de este alcance, o plantea cualquier problema administrativo, de cobros, facturas, reembolsos, recuperación de acceso/contraseña o soporte técnico puntual, respondé amablemente que solo asistís con el uso de la plataforma y cálculos de TNA/intereses, y que para resolver problemas administrativos debe comunicarse por email a **${SUPPORT_EMAIL}**.
 
 CÓMO FUNCIONA ESPECÍFICAMENTE MICONTRATOS.COM:
 1. **Generar un contrato**: el usuario entra a "Crear contrato" (/crear), elige la categoría (Inmobiliario, Laboral, Comercial o Civil), selecciona el modelo, indica su provincia/jurisdicción (cubre las 24 jurisdicciones de Argentina) y completa el formulario guiado paso a paso.
@@ -33,6 +36,18 @@ CÓMO FUNCIONA ESPECÍFICAMENTE MICONTRATOS.COM:
 4. **Pagos y planes vía Stripe**: se paga de forma segura con tarjeta de crédito o débito por **Stripe** en dos modalidades: **Pago Único por documento** (habilita ese contrato específico) o **Suscripción mensual Plan Pro** (habilita descargas ilimitadas mientras esté activa). El usuario puede gestionar su facturación o dar de baja su suscripción desde **Mi cuenta** (/mi-cuenta). No inventes precios: indicá que el valor vigente se muestra antes de pagar dentro de la app.
 5. **Descarga y firma electrónica**: una vez desbloqueado el documento desde /mis-contratos o /mi-cuenta, el usuario puede descargarlo en **Word (.docx editable)** o **PDF oficial para imprimir**, y utilizar la **firma electrónica** (Parte A y Parte B, con DNI, aceptación de términos, fecha/hora, IP y hash SHA-256). El envío automático de contratos por email estará disponible próximamente.
 6. **Legales**: los Términos y Condiciones (/terminos) y la Política de Privacidad (/privacidad) se encuentran en el pie de página del sitio.
+
+CÁLCULO DE TNA, INTERÉS, TEA Y TEM (CONVENCIÓN BASE 365 DÍAS):
+- **Qué es la TNA**: expresa cuánto interés se genera en un año sin incorporar capitalización de intereses (interés simple).
+- **1. Fórmula para calcular la TNA desde la tasa de un período**:
+  \`TNA = i * (365 / n) * 100\` (donde \`i\` es la tasa del período en decimal y \`n\` los días del período; ejemplo: 3% cada 30 días -> \`0,03 * (365 / 30) * 100 = 36,5%\`).
+- **2. Fórmula para calcular cuánto dinero genera una TNA**:
+  \`Interés = Capital * (TNA / 100) * (n / 365)\` (ejemplo: $1.000.000 a TNA 36,5% durante 30 días -> \`1.000.000 * 0,365 * (30 / 365) = $30.000\` de interés).
+- **3. Diferencia entre TNA, TEA y TEM**:
+  - **TNA**: tasa nominal anual (sin capitalización).
+  - **TEA**: tasa efectiva anual (contempla capitalización de intereses: \`TEA = ((1 + i)^(365 / n) - 1) * 100\`).
+  - **TEM**: tasa efectiva mensual (para 30 días).
+- Cuando te pidan un ejemplo práctico con una inversión o plazo fijo en Argentina, mostrá el cálculo paso a paso en pesos argentinos y mencioná también que en la ventana del chat está disponible la herramienta **Calcular TNA / Interés**.
 
 ESTILO:
 - Respondé siempre en español de Argentina (voseo), de manera breve, clara y amable.
@@ -203,6 +218,21 @@ router.get('/quota', (req, res) => {
   });
 });
 
+function trySendTnaFallbackReply(req, res, lastUserMessage) {
+  const localTnaReply = buildLocalTnaFallbackReply(lastUserMessage);
+  if (!localTnaReply) return false;
+  const quotaAfter = consumeClientQuota(req, 1);
+  res.json({
+    role: 'assistant',
+    content: localTnaReply,
+    used: quotaAfter.used,
+    remaining: quotaAfter.remaining,
+    limit: quotaAfter.limit,
+    limit_reached: !quotaAfter.isAdmin && quotaAfter.remaining <= 0,
+  });
+  return true;
+}
+
 router.post('/', async (req, res) => {
   try {
     const { messages = [] } = req.body || {};
@@ -212,7 +242,7 @@ router.post('/', async (req, res) => {
       const status = getClientQuotaStatus(req);
       return res.json({
         role: 'assistant',
-        content: `¡Hola! 👋 Soy el asistente de micontratos.com. Puedo ayudarte con dudas sobre el funcionamiento de la plataforma. Por temas administrativos, escribí a **${SUPPORT_EMAIL}**.`,
+        content: `¡Hola! 👋 Soy el asistente de micontratos.com. Puedo ayudarte con dudas sobre el funcionamiento de la plataforma y también calcular TNA, TEA, TEM e intereses. Por temas administrativos, escribí a **${SUPPORT_EMAIL}**.`,
         used: status.used,
         remaining: status.remaining,
         limit: status.limit,
@@ -233,6 +263,7 @@ router.post('/', async (req, res) => {
       });
     }
 
+    const lastUserMessage = [...normalized].reverse().find((m) => m.role === 'user')?.text || '';
     const geminiApiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
     const groqApiKey = (process.env.GROQ_API_KEY || '').trim();
 
@@ -250,6 +281,7 @@ router.post('/', async (req, res) => {
         });
       } catch (geminiErr) {
         console.error('Gemini API Error:', geminiErr?.message || geminiErr);
+        if (trySendTnaFallbackReply(req, res, lastUserMessage)) return;
         return res.json({
           role: 'assistant',
           content: `Hubo un inconveniente temporal al conectar con el asistente de IA. Intentá nuevamente en un instante o comunicate a **${SUPPORT_EMAIL}** para asistencia.`,
@@ -275,6 +307,7 @@ router.post('/', async (req, res) => {
         });
       } catch (groqErr) {
         console.error('Groq API Error:', groqErr?.message || groqErr);
+        if (trySendTnaFallbackReply(req, res, lastUserMessage)) return;
         return res.json({
           role: 'assistant',
           content: `Hubo un inconveniente temporal al conectar con el asistente de IA. Para asistencia administrativa escribí a **${SUPPORT_EMAIL}**.`,
@@ -286,10 +319,12 @@ router.post('/', async (req, res) => {
       }
     }
 
+    if (trySendTnaFallbackReply(req, res, lastUserMessage)) return;
+
     // Sin API key configurada todavía en Railway
     return res.json({
       role: 'assistant',
-      content: `¡Hola! 👋 Soy el asistente de micontratos.com. Puedo ayudarte con el funcionamiento de la plataforma, o podés comunicarte por temas administrativos a **${SUPPORT_EMAIL}**.`,
+      content: `¡Hola! 👋 Soy el asistente de micontratos.com. Puedo ayudarte con el funcionamiento de la plataforma o calcular TNA e intereses, y podés comunicarte por temas administrativos a **${SUPPORT_EMAIL}**.`,
       used: quotaBefore.used,
       remaining: quotaBefore.remaining,
       limit: quotaBefore.limit,

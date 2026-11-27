@@ -5,12 +5,14 @@ import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { Sparkles, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useProSubscriptionPrice } from '@/hooks/useDynamicContracts';
 
 const labels = { none: 'Sin suscripción', active: 'Activa', trialing: 'En período de prueba', past_due: 'Pago pendiente', unpaid: 'Impaga', canceled: 'Cancelada', incomplete: 'Pago inicial pendiente', incomplete_expired: 'Pago inicial vencido', paused: 'Pausada' };
 const date = (value) => new Date(value).toLocaleDateString('es-AR');
 
 export default function SubscriptionPanel() {
   const queryClient = useQueryClient();
+  const proPrice = useProSubscriptionPrice();
   const [subscribing, setSubscribing] = useState(false);
 
   const handleSubscribe = async () => {
@@ -73,7 +75,7 @@ export default function SubscriptionPanel() {
             className="bg-accent hover:bg-accent/90 text-accent-foreground font-semibold shrink-0 gap-2 shadow-sm"
           >
             {subscribing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            Suscribirme al Plan Pro ($9.990 ARS/mes)
+            Suscribirme al Plan Pro (${proPrice.toLocaleString('es-AR')} ARS/mes)
           </Button>
         )}
       </div>

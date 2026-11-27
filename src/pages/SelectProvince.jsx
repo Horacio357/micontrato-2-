@@ -14,7 +14,7 @@ import Navbar from "@/components/landing/Navbar";
 export default function SelectProvince() {
   const { categoria, contrato } = useParams();
   const navigate = useNavigate();
-  const { contracts } = useDynamicContracts();
+  const { contracts, isLoading } = useDynamicContracts();
   const contract = contracts.find((c) => c.slug === contrato);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [waitlistProvince, setWaitlistProvince] = useState("");
@@ -43,8 +43,26 @@ export default function SelectProvince() {
     toast.success("¡Listo! Te avisaremos cuando lancemos en " + waitlistProvince);
   };
 
-  const available = PROVINCES.filter((p) => p.available);
-  const unavailable = PROVINCES.filter((p) => !p.available);
+  if (isLoading && !contract) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="w-8 h-8 border-4 border-accent/20 border-t-accent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  const allowedSet =
+    Array.isArray(contract?.available_provinces) && contract.available_provinces.length > 0
+      ? new Set(contract.available_provinces)
+      : null;
+
+  const effectiveProvinces = PROVINCES.map((p) => ({
+    ...p,
+    available: allowedSet ? allowedSet.has(p.slug) : p.available,
+  }));
+
+  const available = effectiveProvinces.filter((p) => p.available);
+  const unavailable = effectiveProvinces.filter((p) => !p.available);
 
   return (
     <div className="min-h-screen bg-background">

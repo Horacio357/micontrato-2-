@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation, Outlet } from "react-router-dom";
-import { FileText, BarChart2, DollarSign, CreditCard, Shield, ChevronRight, Home, Menu } from "lucide-react";
+import { FileText, BarChart2, DollarSign, CreditCard, Shield, Users, ChevronRight, Home, Menu } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AnimatePresence, motion } from "framer-motion";
 import BrandLogo from "@/components/ui/BrandLogo";
@@ -14,6 +14,7 @@ const navItems = [
   { to: "/admin/pagos", label: "Pagos y Suscripciones", icon: CreditCard },
   { to: "/admin/plantillas", label: "Plantillas", icon: FileText },
   { to: "/admin/legal", label: "Legal", icon: Shield },
+  { to: "/admin/usuarios", label: "Usuarios", icon: Users },
 ];
 
 function NavContent({ pathname, onNavigate }) {

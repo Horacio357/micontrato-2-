@@ -108,6 +108,12 @@ export const base44 = {
       localStorage.removeItem('token');
       window.location.href = '/';
     },
+    createAdminUser: async (payload) => {
+      return request('/auth/admin/users', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
     redirectToLogin: () => {
       window.location.href = '/login';
     },
@@ -154,11 +160,19 @@ export const base44 = {
           {
             role: 'assistant',
             content:
-              '¡Hola! 👋 Soy el asistente de **micontratos.com**. Respondo dudas sobre el funcionamiento de la plataforma (hasta 10 consultas por cliente). Por temas administrativos, escribí a **Admin@micontratos.com**.',
+              '¡Hola! 👋 Soy el asistente de **micontratos.com**. Respondo dudas sobre la plataforma (hasta 10 consultas por cliente) y también podés usar la opción **Calcular TNA / Interés** aquí abajo. Por temas administrativos, escribí a **Admin@micontratos.com**.',
           },
         ],
         quota: null,
       };
+    },
+    appendLocalExchange: (conversation, userContent, assistantContent) => {
+      if (!conversation) return conversation;
+      if (!conversation.messages) conversation.messages = [];
+      conversation.messages.push({ role: 'user', content: userContent });
+      conversation.messages.push({ role: 'assistant', content: assistantContent });
+      base44.agents.listeners.forEach((cb) => cb(conversation));
+      return conversation;
     },
     addMessage: async (conversation, { role, content }) => {
       if (!conversation) return;

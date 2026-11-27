@@ -5,9 +5,11 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Search, CreditCard, DollarSign, Calendar } from "lucide-react";
+import { useProSubscriptionPrice } from "@/hooks/useDynamicContracts";
 
 export default function AdminPagos() {
   const [search, setSearch] = useState("");
+  const proPrice = useProSubscriptionPrice();
 
   const { data: contracts = [] } = useQuery({
     queryKey: ["admin-paid-contracts"],
@@ -31,7 +33,7 @@ export default function AdminPagos() {
   const activeSubscribers = users.filter((u) => u.subscription_status === "active" && u.role !== "admin");
   const singles = paidContracts.filter((c) => c.payment_method !== "subscription");
   const singleRevenue = singles.reduce((sum, c) => sum + (c.price || priceBySlug[c.template_id] || 4990), 0);
-  const subRevenue = activeSubscribers.length * 9990;
+  const subRevenue = activeSubscribers.length * proPrice;
   const totalRevenue = singleRevenue + subRevenue;
 
   const filteredPaid = paidContracts.filter((c) =>
@@ -87,7 +89,7 @@ export default function AdminPagos() {
                   <p className="text-xs text-muted-foreground font-mono">Stripe Checkout · mode=subscription</p>
                 </div>
               </div>
-              <span className="text-sm font-semibold text-foreground">$9.990 ARS / mes</span>
+              <span className="text-sm font-semibold text-foreground">${proPrice.toLocaleString("es-AR")} ARS / mes</span>
             </div>
             {templates.map((t) => (
               <div key={t.id} className="px-5 py-4 flex items-center justify-between">

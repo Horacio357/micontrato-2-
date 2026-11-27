@@ -58,7 +58,7 @@ export default function AdminDashboard() {
     { label: "Contratos generados", value: total, icon: FileText, color: "text-accent" },
     { label: "Contratos pagados", value: paid, icon: CheckCircle, color: "text-emerald-600" },
     { label: "Descargas", value: downloaded, icon: Download, color: "text-blue-600" },
-    { label: "Ingresos estimados", value: `$${(revenue / 1000).toFixed(0)}K`, icon: DollarSign, color: "text-amber-600" },
+    { label: "Ingresos estimados", value: `$${revenue.toLocaleString("es-AR")}`, icon: DollarSign, color: "text-amber-600" },
   ];
 
   return (

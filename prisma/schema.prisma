@@ -106,3 +106,10 @@ model WaitlistEmail {
   province   String?
   created_at DateTime @default(now())
 }
+
+model AppSetting {
+  key        String   @id
+  value      Json
+  updated_at DateTime @updatedAt
+}
+

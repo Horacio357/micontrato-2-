@@ -2,11 +2,12 @@ import { useQuery } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { Card } from "@/components/ui/card";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, CartesianGrid, Legend } from "recharts";
-import { CONTRACTS } from "@/lib/contractsData";
+import { useDynamicContracts } from "@/hooks/useDynamicContracts";
 
 const COLORS = ["hsl(207,100%,42%)", "hsl(215,50%,16%)", "hsl(43,74%,56%)", "hsl(0,84%,60%)"];
 
 export default function AdminMetricas() {
+  const { contracts: dynamicCatalog } = useDynamicContracts();
   const { data: contracts = [] } = useQuery({
     queryKey: ["admin-metrics-contracts"],
     queryFn: () => base44.entities.GeneratedContract.list("-created_at", 500),
@@ -15,7 +16,7 @@ export default function AdminMetricas() {
   const isPaidStatus = (s) => s === "paid" || s === "downloaded" || s === "signed";
 
   // By contract type
-  const byType = CONTRACTS.map((ct) => ({
+  const byType = dynamicCatalog.map((ct) => ({
     name: ct.name.replace("Contrato de ", "").replace("Acuerdo de ", ""),
     total: contracts.filter((c) => c.template_id === ct.slug || c.template_name === ct.name).length,
     pagados: contracts.filter((c) => (c.template_id === ct.slug || c.template_name === ct.name) && isPaidStatus(c.status)).length,

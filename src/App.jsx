@@ -29,6 +29,7 @@ import AdminPrecios from './pages/admin/AdminPrecios';
 import AdminPagos from './pages/admin/AdminPagos';
 import AdminLegal from './pages/admin/AdminLegal';
 import AdminPlantillas from './pages/admin/AdminPlantillas';
+import AdminUsuarios from './pages/admin/AdminUsuarios';
 import LegalPage from './pages/LegalPage';
 
 const AuthenticatedApp = () => {
@@ -77,6 +78,7 @@ const AuthenticatedApp = () => {
           <Route path="pagos" element={<AdminPagos />} />
           <Route path="legal" element={<AdminLegal />} />
           <Route path="plantillas" element={<AdminPlantillas />} />
+          <Route path="usuarios" element={<AdminUsuarios />} />
         </Route>
         <Route path="*" element={<PageNotFound />} />
       </Routes>
