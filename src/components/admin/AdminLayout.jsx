@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Link, useLocation, Outlet } from "react-router-dom";
-import { FileText, BarChart2, DollarSign, CreditCard, Shield, Users, ChevronRight, Home, Menu } from "lucide-react";
+import { FileText, BarChart2, DollarSign, CreditCard, Shield, Users, ChevronRight, Home, Menu, LogOut, LogIn, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AnimatePresence, motion } from "framer-motion";
 import BrandLogo from "@/components/ui/BrandLogo";
+import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/AuthContext";
+import { toast } from "sonner";
 
 const navItems = [
   { to: "/admin", label: "Dashboard", icon: BarChart2, exact: true },
@@ -17,7 +19,7 @@ const navItems = [
   { to: "/admin/usuarios", label: "Usuarios", icon: Users },
 ];
 
-function NavContent({ pathname, onNavigate }) {
+function NavContent({ pathname, onNavigate, userEmail, onLogout }) {
   return (
     <>
       {/* Logo */}
@@ -53,15 +55,31 @@ function NavContent({ pathname, onNavigate }) {
       </nav>
 
       {/* Footer */}
-      <div className="px-3 py-4 border-t border-border space-y-0.5">
+      <div className="px-3 py-4 border-t border-border space-y-1">
+        {userEmail && (
+          <p className="px-3 pb-1.5 text-[11px] text-muted-foreground truncate" title={userEmail}>
+            {userEmail}
+          </p>
+        )}
         <Link
           to="/"
           onClick={onNavigate}
-          className="flex items-center gap-3 px-3 py-2.5 text-sm text-muted-foreground hover:text-foreground hover:bg-secondary/50 transition-colors rounded-sm"
+          className="flex items-center gap-3 px-3 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-secondary/50 transition-colors rounded-sm"
         >
           <Home className="w-4 h-4" />
           Ir al sitio
         </Link>
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate();
+            onLogout();
+          }}
+          className="w-full flex items-center gap-3 px-3 py-2 text-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors rounded-sm text-left"
+        >
+          <LogOut className="w-4 h-4" />
+          Cerrar sesión
+        </button>
       </div>
     </>
   );
@@ -70,18 +88,88 @@ function NavContent({ pathname, onNavigate }) {
 export default function AdminLayout() {
   const { pathname } = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { user } = useAuth();
+  const [rechecking, setRechecking] = useState(false);
+  const { user, logout, checkUserAuth } = useAuth();
+
+  const handleRecheck = async () => {
+    setRechecking(true);
+    try {
+      const updated = await checkUserAuth();
+      if (updated?.role === 'admin') {
+        toast.success('Permisos de administrador verificados.');
+      } else {
+        toast.info('Tu sesión actual aún no tiene rol administrador. Probá cerrar sesión y volver a ingresar.');
+      }
+    } finally {
+      setRechecking(false);
+    }
+  };
 
   if (user?.role !== 'admin') {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center px-4">
-        <div className="bg-card border border-border p-8 w-full max-w-sm shadow-sm text-center rounded-lg">
-          <BrandLogo className="mx-auto mb-6" />
-          <h1 className="text-lg font-semibold text-foreground mb-2">Acceso Denegado</h1>
-          <p className="text-sm text-muted-foreground mb-6">No tienes permisos de administrador para ver esta página.</p>
-          <Link to="/" className="inline-flex h-10 items-center justify-center rounded-md bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700">
-            Volver al inicio
-          </Link>
+        <div className="bg-card border border-border p-8 w-full max-w-md shadow-sm text-center rounded-xl space-y-5">
+          <BrandLogo className="mx-auto" />
+          {!user ? (
+            <>
+              <div>
+                <h1 className="text-lg font-semibold text-foreground mb-1.5">Acceso de Administrador</h1>
+                <p className="text-sm text-muted-foreground">
+                  Iniciá sesión con una cuenta autorizada para ingresar al panel.
+                </p>
+              </div>
+              <div className="space-y-2.5 pt-1">
+                <Link to="/login?returnTo=/admin" className="block">
+                  <Button className="w-full bg-slate-800 hover:bg-slate-700 text-white gap-2">
+                    <LogIn className="w-4 h-4" />
+                    Iniciar sesión
+                  </Button>
+                </Link>
+                <Link to="/" className="block">
+                  <Button variant="ghost" className="w-full">
+                    Volver al inicio
+                  </Button>
+                </Link>
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <h1 className="text-lg font-semibold text-foreground mb-1.5">Acceso Denegado</h1>
+                <p className="text-sm text-muted-foreground">
+                  No tenés permisos de administrador con esta cuenta.
+                </p>
+                <p className="mt-3 text-xs text-muted-foreground bg-muted/60 border border-border rounded-md py-1.5 px-3 truncate">
+                  Sesión actual: <span className="font-medium text-foreground">{user.email}</span>
+                </p>
+              </div>
+              <div className="space-y-2.5 pt-1">
+                <Button
+                  type="button"
+                  onClick={() => logout('/login?returnTo=/admin')}
+                  className="w-full bg-slate-800 hover:bg-slate-700 text-white gap-2"
+                >
+                  <LogOut className="w-4 h-4" />
+                  Cerrar sesión y cambiar de cuenta
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={rechecking}
+                  onClick={handleRecheck}
+                  className="w-full gap-2"
+                >
+                  <RefreshCw className={`w-4 h-4 ${rechecking ? 'animate-spin' : ''}`} />
+                  {rechecking ? 'Verificando...' : 'Reintentar verificación'}
+                </Button>
+                <Link to="/" className="block">
+                  <Button variant="ghost" className="w-full">
+                    Volver al inicio
+                  </Button>
+                </Link>
+              </div>
+            </>
+          )}
         </div>
       </div>
     );
@@ -95,7 +183,12 @@ export default function AdminLayout() {
     <div className="min-h-screen bg-background flex">
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex w-60 border-r border-border bg-card flex-col shrink-0">
-        <NavContent pathname={pathname} onNavigate={() => {}} />
+        <NavContent
+          pathname={pathname}
+          onNavigate={() => {}}
+          userEmail={user?.email}
+          onLogout={() => logout('/login?returnTo=/admin')}
+        />
       </aside>
 
       {/* Mobile overlay */}
@@ -116,7 +209,12 @@ export default function AdminLayout() {
               transition={{ type: "tween", duration: 0.22 }}
               className="fixed top-0 left-0 h-full w-60 bg-card flex flex-col z-50 md:hidden"
             >
-              <NavContent pathname={pathname} onNavigate={() => setMobileOpen(false)} />
+              <NavContent
+                pathname={pathname}
+                onNavigate={() => setMobileOpen(false)}
+                userEmail={user?.email}
+                onLogout={() => logout('/login?returnTo=/admin')}
+              />
             </motion.aside>
           </>
         )}

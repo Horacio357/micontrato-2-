@@ -1,5 +1,6 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
 import { base44 } from '@/api/base44Client';
+import { queryClientInstance } from '@/lib/query-client';
 
 const AuthContext = createContext();
 
@@ -30,13 +31,16 @@ export const AuthProvider = ({ children }) => {
         setUser(currentUser);
         setIsAuthenticated(true);
         base44.functions.invoke('syncSubscriptionStatus', {}).catch(() => {});
+        return currentUser;
       } else {
         setUser(null);
         setIsAuthenticated(false);
+        return null;
       }
     } catch (_) {
       setUser(null);
       setIsAuthenticated(false);
+      return null;
     } finally {
       clearTimeout(safetyTimeout);
       setIsLoadingAuth(false);
@@ -44,10 +48,15 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const logout = () => {
-    setUser(null);
-    setIsAuthenticated(false);
-    base44.auth.logout();
+  const logout = (redirectTo = '/login') => {
+    try {
+      queryClientInstance.clear();
+    } catch (_) {}
+    if (!redirectTo) {
+      setUser(null);
+      setIsAuthenticated(false);
+    }
+    base44.auth.logout(redirectTo);
   };
 
   const navigateToLogin = () => {

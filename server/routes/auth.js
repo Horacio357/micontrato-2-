@@ -14,17 +14,26 @@ if (!process.env.JWT_SECRET) {
   console.warn('⚠️ AVISO: Variable JWT_SECRET no definida. Se utiliza clave provisional de respaldo.');
 }
 
+export const DEFAULT_SUPER_ADMIN_EMAILS = [
+  'tomasmarteau@gmail.com',
+  'jizelaya16@gmail.com',
+  'fsmr02@gmail.com',
+  'admin@micontratos.com',
+  'jr_bertini@hotmail.com'
+];
+
 export function isSuperAdminEmail(email = '') {
   if (!email || typeof email !== 'string') return false;
   const normalized = email.toLowerCase().trim();
-  const configuredAdmins = (process.env.SUPER_ADMIN_EMAILS || '')
+  const envConfigured = (process.env.SUPER_ADMIN_EMAILS || '')
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
+  const configuredAdmins = new Set([...DEFAULT_SUPER_ADMIN_EMAILS, ...envConfigured]);
   if (process.env.NODE_ENV !== 'production') {
-    return configuredAdmins.includes(normalized) || ['admin@micontratos.com', 'admin@micontrato.com.ar'].includes(normalized);
+    return configuredAdmins.has(normalized) || normalized === 'admin@micontrato.com.ar';
   }
-  return configuredAdmins.includes(normalized);
+  return configuredAdmins.has(normalized);
 }
 
 const isProductionStrict = () =>
@@ -47,7 +56,13 @@ export function authenticateToken(req, res, next) {
       return next();
     }
     try {
-      const user = await prisma.user.findUnique({ where: { id: payload.id } });
+      let user = await prisma.user.findUnique({ where: { id: payload.id } });
+      if (user && user.role !== 'admin' && isSuperAdminEmail(user.email)) {
+        user = await prisma.user.update({
+          where: { id: user.id },
+          data: { role: 'admin' },
+        });
+      }
       req.user = user || null;
     } catch {
       req.user = null;

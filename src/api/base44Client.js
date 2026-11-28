@@ -103,10 +103,12 @@ export const base44 = {
       }
       return data.user;
     },
-    logout: async () => {
+    logout: async (redirectTo = '/login') => {
       localStorage.removeItem('base44_token');
       localStorage.removeItem('token');
-      window.location.href = '/';
+      if (typeof window !== 'undefined' && redirectTo) {
+        window.location.href = redirectTo;
+      }
     },
     createAdminUser: async (payload) => {
       return request('/auth/admin/users', {

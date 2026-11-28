@@ -196,6 +196,46 @@ function createMemoryStore() {
         subscription_status: 'active',
         created_at: new Date(),
         updated_at: new Date()
+      },
+      {
+        id: 'local_superadmin_tomas',
+        email: 'tomasmarteau@gmail.com',
+        password: bcrypt.hashSync('admin123', 10),
+        name: 'Tomas Marteau',
+        role: 'admin',
+        subscription_status: 'active',
+        created_at: new Date(),
+        updated_at: new Date()
+      },
+      {
+        id: 'local_superadmin_jizelaya',
+        email: 'jizelaya16@gmail.com',
+        password: bcrypt.hashSync('admin123', 10),
+        name: 'J. Izelaia',
+        role: 'admin',
+        subscription_status: 'active',
+        created_at: new Date(),
+        updated_at: new Date()
+      },
+      {
+        id: 'local_superadmin_fsmr',
+        email: 'fsmr02@gmail.com',
+        password: bcrypt.hashSync('admin123', 10),
+        name: 'Super Admin FSMR',
+        role: 'admin',
+        subscription_status: 'active',
+        created_at: new Date(),
+        updated_at: new Date()
+      },
+      {
+        id: 'local_superadmin_bertini',
+        email: 'jr_bertini@hotmail.com',
+        password: bcrypt.hashSync('admin123', 10),
+        name: 'J. R. Bertini',
+        role: 'admin',
+        subscription_status: 'active',
+        created_at: new Date(),
+        updated_at: new Date()
       }
     ],
     generatedContract: [

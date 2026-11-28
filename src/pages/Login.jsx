@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
 import { useAuth } from '@/lib/AuthContext';
 import { toast } from 'sonner';
-import { ShieldCheck, UserCheck, ArrowRight, FileText, AlertCircle, Sparkles } from 'lucide-react';
+import { ShieldCheck, UserCheck, ArrowRight, FileText, AlertCircle, Sparkles, LogOut } from 'lucide-react';
 import Navbar from '@/components/landing/Navbar';
 
 export default function Login() {
@@ -16,27 +16,23 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [redirecting, setRedirecting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
-  const { isAuthenticated, isLoadingAuth, checkUserAuth } = useAuth();
+  const { user, isAuthenticated, isLoadingAuth, checkUserAuth, logout } = useAuth();
   const returnTo = params.get('returnTo');
   const contractIdParam = params.get('contractId') || (returnTo?.includes('/contrato/') ? returnTo.split('/contrato/')[1] : null);
 
-  useEffect(() => {
-    if (isAuthenticated && !isLoadingAuth) {
-      if (returnTo) {
-        navigate(returnTo);
-      } else if (contractIdParam) {
-        navigate(`/mi-cuenta/contrato/${contractIdParam}`);
-      } else {
-        navigate('/mis-contratos');
-      }
-    }
-  }, [isAuthenticated, isLoadingAuth, returnTo, contractIdParam, navigate]);
+  const destination = returnTo
+    ? returnTo
+    : contractIdParam
+      ? `/mi-cuenta/contrato/${contractIdParam}`
+      : '/mis-contratos';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
+    setRedirecting(true);
     setErrorMessage('');
 
     try {
@@ -49,15 +45,9 @@ export default function Login() {
       }
 
       await checkUserAuth();
-
-      if (returnTo) {
-        navigate(returnTo);
-      } else if (contractIdParam) {
-        navigate(`/mi-cuenta/contrato/${contractIdParam}`);
-      } else {
-        navigate('/mis-contratos');
-      }
+      navigate(destination);
     } catch (error) {
+      setRedirecting(false);
       const msg = error.message || 'Error en la autenticación';
       setErrorMessage(msg);
       toast.error(msg);
@@ -72,6 +62,46 @@ export default function Login() {
     setEmail(demoEmail);
     setPassword(demoPass);
   };
+
+  if (isAuthenticated && !isLoadingAuth && !loading && !redirecting) {
+    return (
+      <div className="min-h-screen bg-background flex flex-col justify-center">
+        <Navbar />
+
+        <div className="pt-24 pb-16 px-4 flex items-center justify-center">
+          <div className="w-full max-w-md bg-card border border-border rounded-2xl shadow-xl p-8 text-center space-y-5">
+            <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mx-auto">
+              <UserCheck className="w-6 h-6 text-primary" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-foreground">Sesión activa</h1>
+              <p className="text-sm text-muted-foreground mt-1.5">
+                Ya iniciaste sesión como <span className="font-medium text-foreground">{user?.email}</span>.
+              </p>
+            </div>
+            <div className="space-y-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => navigate(destination)}
+                className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold py-2.5 px-4 rounded-xl transition-all text-sm flex items-center justify-center gap-2"
+              >
+                Continuar con esta cuenta
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => logout(`/login${location.search || ''}`)}
+                className="w-full border border-border hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30 text-foreground font-medium py-2.5 px-4 rounded-xl transition-all text-sm flex items-center justify-center gap-2"
+              >
+                <LogOut className="w-4 h-4" />
+                Cerrar sesión e ingresar con otro email
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background flex flex-col justify-center">

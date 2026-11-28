@@ -10,9 +10,10 @@ import { motion } from "framer-motion";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-  FileText, Plus, Clock, MapPin, ChevronRight, PenLine, Shield, ArrowRight, User
+  FileText, Plus, Clock, MapPin, ChevronRight, PenLine, Shield, ArrowRight, User, LogOut
 } from "lucide-react";
 import Navbar from "@/components/landing/Navbar";
+import { useAuth } from "@/lib/AuthContext";
 
 const statusMap = {
   draft: { label: "Borrador", className: "bg-muted text-muted-foreground border border-border" },
@@ -32,6 +33,7 @@ const sigBadgeMap = {
 
 export default function MyAccount() {
   const queryClient = useQueryClient();
+  const { logout } = useAuth();
   const { user, contracts, isLoading, isError, isFetching, retry } = useAccountContracts(true);
 
   useEffect(() => {
@@ -71,14 +73,43 @@ export default function MyAccount() {
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
-          className="flex items-center gap-5 mb-12 pb-8 border-b border-border"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-12 pb-8 border-b border-border"
         >
-          <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-            <User className="w-6 h-6 text-primary" />
+          <div className="flex items-center gap-5">
+            <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+              <User className="w-6 h-6 text-primary" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-2xl font-bold text-foreground">{user?.name || "Mi cuenta"}</h1>
+                {user?.role === "admin" && (
+                  <Badge className="bg-primary/10 text-primary border border-primary/20 text-xs">
+                    Administrador
+                  </Badge>
+                )}
+              </div>
+              <p className="text-sm text-muted-foreground mt-0.5">{user?.email}</p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-2xl font-bold text-foreground">{user?.name || "Mi cuenta"}</h1>
-            <p className="text-sm text-muted-foreground mt-0.5">{user?.email}</p>
+          <div className="flex items-center gap-2 flex-wrap">
+            {user?.role === "admin" && (
+              <Link to="/admin">
+                <Button variant="outline" size="sm" className="gap-1.5">
+                  <Shield className="w-3.5 h-3.5" />
+                  Panel Admin
+                </Button>
+              </Link>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => logout("/login")}
+              className="gap-1.5 text-muted-foreground hover:text-destructive hover:border-destructive/40"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Cerrar sesión
+            </Button>
           </div>
         </motion.div>
 
