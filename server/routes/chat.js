@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import { GoogleGenAI } from '@google/genai';
-import { buildLocalTnaFallbackReply } from '../../src/lib/tnaCalculator.js';
+import { buildLocalTnaFallbackReply, isDirectTnaCalculationOrExample } from '../../src/lib/tnaCalculator.js';
 
 const router = Router();
 
 const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+const GEMINI_TIMEOUT_MS = 8500;
+const GROQ_TIMEOUT_MS = 8000;
 export const MAX_CHAT_QUERIES_PER_CLIENT = 10;
 const CHAT_QUOTA_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -160,20 +162,38 @@ function extractGeminiReplyText(interaction) {
   return parts.join('\n').trim();
 }
 
+function withTimeout(promise, ms, message) {
+  let timer;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
+}
+
 async function generateWithGemini(apiKey, normalizedMessages) {
   const ai = getGeminiClient(apiKey);
   const model = (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL;
 
-  const interaction = await ai.interactions.create({
-    model,
-    system_instruction: SYSTEM_PROMPT,
-    input: toInteractionSteps(normalizedMessages),
-    store: false,
-    generation_config: {
-      thinking_level: 'low',
-      max_output_tokens: 700,
-    },
-  });
+  const interaction = await withTimeout(
+    ai.interactions.create(
+      {
+        model,
+        system_instruction: SYSTEM_PROMPT,
+        input: toInteractionSteps(normalizedMessages),
+        store: false,
+        generation_config: {
+          thinking_level: 'minimal',
+          max_output_tokens: 700,
+        },
+      },
+      {
+        timeout_ms: GEMINI_TIMEOUT_MS,
+        retries: { strategy: 'none' },
+      }
+    ),
+    GEMINI_TIMEOUT_MS + 500,
+    `Gemini timeout (${GEMINI_TIMEOUT_MS}ms)`
+  );
 
   return extractGeminiReplyText(interaction);
 }
@@ -196,6 +216,7 @@ async function generateWithGroqFallback(apiKey, normalizedMessages) {
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
   });
 
   if (!response.ok) {
@@ -205,6 +226,53 @@ async function generateWithGroqFallback(apiKey, normalizedMessages) {
 
   const data = await response.json();
   return data.choices?.[0]?.message?.content?.trim() || '';
+}
+
+function sendAssistantReply(req, res, content, { consumeQuota = true } = {}) {
+  const quota = consumeQuota ? consumeClientQuota(req, 1) : getClientQuotaStatus(req);
+  return res.json({
+    role: 'assistant',
+    content,
+    used: quota.used,
+    remaining: quota.remaining,
+    limit: quota.limit,
+    limit_reached: !quota.isAdmin && quota.remaining <= 0,
+  });
+}
+
+export function buildLocalAppSupportFallbackReply(rawMessage = '') {
+  const text = String(rawMessage || '').trim().toLowerCase();
+  if (!text) return null;
+
+  if (/^(hola|buenas|buen\s+d[ií]a|buenas\s+tardes|buenas\s+noches|hey|saludos)[!.\s]*$/i.test(text)) {
+    return `¡Hola! 👋 Soy el asistente de **micontratos.com**. Podés consultarme cómo crear, pagar, descargar o firmar contratos, o usar la calculadora de **TNA / Interés** acá abajo. Por temas administrativos, escribí a **${SUPPORT_EMAIL}**.`;
+  }
+
+  const sections = [];
+
+  if (/\b(crear|funciona|usar|modelo|contrato|alquiler|locaci[oó]n|nda|mutuo|servicio|provincia|jurisdicci[oó]n)\b/i.test(text)) {
+    sections.push(
+      `Para generar un documento en **micontratos.com** entrá a **Crear contrato** (/crear), elegí categoría (Inmobiliario, Laboral, Comercial o Civil), seleccioná el modelo y la provincia (cubre las 24 jurisdicciones de Argentina) y completá el formulario guiado paso a paso.`
+    );
+  }
+
+  if (/\b(pagar|pago|precio|costo|plan|pro|suscrip|cancelar|baja|stripe|tarjeta)\b/i.test(text)) {
+    sections.push(
+      `Podés abonar con tarjeta mediante **Stripe** en **Pago Único** (por contrato) o **Plan Pro mensual** (descargas ilimitadas). El valor vigente se muestra antes de pagar y podés gestionar o cancelar tu suscripción en **Mi cuenta** (/mi-cuenta).`
+    );
+  }
+
+  if (/\b(descarg|word|docx|pdf|firm|firma|certificado|sha|email|correo|enviar)\b/i.test(text)) {
+    sections.push(
+      `Una vez desbloqueado el contrato desde **/mis-contratos** o **/mi-cuenta**, podés descargarlo en **Word (.docx editable)** o **PDF oficial**, y habilitar la **firma electrónica** (Parte A y Parte B con DNI, fecha/hora, IP y hash SHA-256). El envío automático por email estará disponible próximamente.`
+    );
+  }
+
+  if (sections.length > 0) {
+    return sections.join('\n\n');
+  }
+
+  return null;
 }
 
 router.get('/quota', (req, res) => {
@@ -218,36 +286,18 @@ router.get('/quota', (req, res) => {
   });
 });
 
-function trySendTnaFallbackReply(req, res, lastUserMessage) {
-  const localTnaReply = buildLocalTnaFallbackReply(lastUserMessage);
-  if (!localTnaReply) return false;
-  const quotaAfter = consumeClientQuota(req, 1);
-  res.json({
-    role: 'assistant',
-    content: localTnaReply,
-    used: quotaAfter.used,
-    remaining: quotaAfter.remaining,
-    limit: quotaAfter.limit,
-    limit_reached: !quotaAfter.isAdmin && quotaAfter.remaining <= 0,
-  });
-  return true;
-}
-
 router.post('/', async (req, res) => {
   try {
     const { messages = [] } = req.body || {};
     const normalized = normalizeMessages(messages);
 
     if (normalized.length === 0) {
-      const status = getClientQuotaStatus(req);
-      return res.json({
-        role: 'assistant',
-        content: `¡Hola! 👋 Soy el asistente de micontratos.com. Puedo ayudarte con dudas sobre el funcionamiento de la plataforma y también calcular TNA, TEA, TEM e intereses. Por temas administrativos, escribí a **${SUPPORT_EMAIL}**.`,
-        used: status.used,
-        remaining: status.remaining,
-        limit: status.limit,
-        limit_reached: !status.isAdmin && status.remaining <= 0,
-      });
+      return sendAssistantReply(
+        req,
+        res,
+        `¡Hola! 👋 Soy el asistente de micontratos.com. Puedo ayudarte con dudas sobre el funcionamiento de la plataforma y también calcular TNA, TEA, TEM e intereses. Por temas administrativos, escribí a **${SUPPORT_EMAIL}**.`,
+        { consumeQuota: false }
+      );
     }
 
     const quotaBefore = getClientQuotaStatus(req);
@@ -264,72 +314,56 @@ router.post('/', async (req, res) => {
     }
 
     const lastUserMessage = [...normalized].reverse().find((m) => m.role === 'user')?.text || '';
+
+    // Vía rápida determinística para cálculos puntuales y el ejemplo práctico de plazo fijo/TNA/TEA/TEM
+    if (isDirectTnaCalculationOrExample(lastUserMessage)) {
+      const instantReply = buildLocalTnaFallbackReply(lastUserMessage);
+      if (instantReply) {
+        return sendAssistantReply(req, res, instantReply);
+      }
+    }
+
     const geminiApiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
     const groqApiKey = (process.env.GROQ_API_KEY || '').trim();
 
     if (geminiApiKey) {
       try {
         const replyContent = await generateWithGemini(geminiApiKey, normalized);
-        const quotaAfter = replyContent ? consumeClientQuota(req, 1) : quotaBefore;
-        return res.json({
-          role: 'assistant',
-          content: replyContent || `No pude generar una respuesta en este momento. Si necesitás asistencia administrativa, escribí a **${SUPPORT_EMAIL}**.`,
-          used: quotaAfter.used,
-          remaining: quotaAfter.remaining,
-          limit: quotaAfter.limit,
-          limit_reached: !quotaAfter.isAdmin && quotaAfter.remaining <= 0,
-        });
+        if (replyContent) {
+          return sendAssistantReply(req, res, replyContent);
+        }
       } catch (geminiErr) {
         console.error('Gemini API Error:', geminiErr?.message || geminiErr);
-        if (trySendTnaFallbackReply(req, res, lastUserMessage)) return;
-        return res.json({
-          role: 'assistant',
-          content: `Hubo un inconveniente temporal al conectar con el asistente de IA. Intentá nuevamente en un instante o comunicate a **${SUPPORT_EMAIL}** para asistencia.`,
-          used: quotaBefore.used,
-          remaining: quotaBefore.remaining,
-          limit: quotaBefore.limit,
-          limit_reached: false,
-        });
       }
     }
 
     if (groqApiKey) {
       try {
         const replyContent = await generateWithGroqFallback(groqApiKey, normalized);
-        const quotaAfter = replyContent ? consumeClientQuota(req, 1) : quotaBefore;
-        return res.json({
-          role: 'assistant',
-          content: replyContent || `No pude generar una respuesta en este momento. Si necesitás asistencia, escribí a **${SUPPORT_EMAIL}**.`,
-          used: quotaAfter.used,
-          remaining: quotaAfter.remaining,
-          limit: quotaAfter.limit,
-          limit_reached: !quotaAfter.isAdmin && quotaAfter.remaining <= 0,
-        });
+        if (replyContent) {
+          return sendAssistantReply(req, res, replyContent);
+        }
       } catch (groqErr) {
         console.error('Groq API Error:', groqErr?.message || groqErr);
-        if (trySendTnaFallbackReply(req, res, lastUserMessage)) return;
-        return res.json({
-          role: 'assistant',
-          content: `Hubo un inconveniente temporal al conectar con el asistente de IA. Para asistencia administrativa escribí a **${SUPPORT_EMAIL}**.`,
-          used: quotaBefore.used,
-          remaining: quotaBefore.remaining,
-          limit: quotaBefore.limit,
-          limit_reached: false,
-        });
       }
     }
 
-    if (trySendTnaFallbackReply(req, res, lastUserMessage)) return;
+    const localTnaReply = buildLocalTnaFallbackReply(lastUserMessage);
+    if (localTnaReply) {
+      return sendAssistantReply(req, res, localTnaReply);
+    }
 
-    // Sin API key configurada todavía en Railway
-    return res.json({
-      role: 'assistant',
-      content: `¡Hola! 👋 Soy el asistente de micontratos.com. Puedo ayudarte con el funcionamiento de la plataforma o calcular TNA e intereses, y podés comunicarte por temas administrativos a **${SUPPORT_EMAIL}**.`,
-      used: quotaBefore.used,
-      remaining: quotaBefore.remaining,
-      limit: quotaBefore.limit,
-      limit_reached: false,
-    });
+    const localAppReply = buildLocalAppSupportFallbackReply(lastUserMessage);
+    if (localAppReply) {
+      return sendAssistantReply(req, res, localAppReply);
+    }
+
+    return sendAssistantReply(
+      req,
+      res,
+      `Solo respondo consultas sobre el funcionamiento de **micontratos.com** y cálculos de **TNA, TEA, TEM e intereses**. Para otras gestiones o consultas administrativas, escribí a **${SUPPORT_EMAIL}**.`,
+      { consumeQuota: false }
+    );
   } catch (error) {
     console.error('Error en /api/chat:', error);
     return res.status(500).json({

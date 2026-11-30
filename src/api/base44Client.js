@@ -1,3 +1,5 @@
+import { buildLocalTnaFallbackReply } from '@/lib/tnaCalculator';
+
 const API_BASE = '/api';
 
 function getToken() {
@@ -186,6 +188,7 @@ export const base44 = {
       try {
         const reply = await request('/chat', {
           method: 'POST',
+          timeout: 20000,
           body: JSON.stringify({ messages: conversation.messages }),
         });
         if (reply?.content) {
@@ -200,9 +203,10 @@ export const base44 = {
           };
         }
       } catch {
+        const localFallback = buildLocalTnaFallbackReply(content);
         conversation.messages.push({
           role: 'assistant',
-          content: 'Disculpa, no pude procesar la respuesta. Por temas administrativos escribí a **Admin@micontratos.com**.',
+          content: localFallback || 'Disculpa, no pude procesar la respuesta. Por temas administrativos escribí a **Admin@micontratos.com**.',
         });
       }
 

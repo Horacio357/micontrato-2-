@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import dns from 'node:dns';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +10,8 @@ import entitiesRouter from './routes/entities.js';
 import functionsRouter from './routes/functions.js';
 import uploadRouter from './routes/upload.js';
 import chatRouter from './routes/chat.js';
+
+dns.setDefaultResultOrder?.('ipv4first');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

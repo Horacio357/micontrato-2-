@@ -172,14 +172,47 @@ export function formatCalculationExchange(result) {
   return { userPrompt, assistantReply };
 }
 
+export function buildPlazoFijoExampleReply() {
+  const sample = calculateInterestFromTna({ capital: 1000000, tnaPct: 36.5, days: 30 });
+  const simpleYearInterest = sample.capital * sample.tnaDecimal;
+  const simpleYearTotal = sample.capital + simpleYearInterest;
+  const compoundYearInterest = sample.capital * (sample.teaPct / 100);
+  const compoundYearTotal = sample.capital + compoundYearInterest;
+
+  return [
+    `**Ejemplo práctico de Plazo Fijo en Argentina (${formatArCurrency(sample.capital)} a TNA ${formatArPercent(sample.tnaPct)}):**`,
+    ``,
+    `1. **En 30 días (un período mensual):**`,
+    `   - **Fórmula:** \`Interés = Capital × (TNA / 100) × (30 / 365)\``,
+    `   - **Cálculo:** \`1.000.000 × 0,365 × (30 / 365) = ${formatArCurrency(sample.interest)}\``,
+    `   - **Total al vencimiento:** **${formatArCurrency(sample.totalAmount)}**`,
+    `   - **TEM (Tasa Efectiva Mensual de 30 días):** **${formatArPercent(sample.temPct)}**`,
+    ``,
+    `2. **Diferencia en 1 año (365 días): TNA vs. TEA**`,
+    `   - **TNA (${formatArPercent(sample.tnaPct)}, sin capitalizar):** si retirás los intereses cada mes, en 365 días ganás **${formatArCurrency(simpleYearInterest)}** (total **${formatArCurrency(simpleYearTotal)}**).`,
+    `   - **TEA (${formatArPercent(sample.teaPct)}, capitalizando cada 30 días):** si renovás capital + intereses todos los meses (\`TEA = ((1 + 0,03)^(365 / 30) - 1) × 100\`), en 365 días ganás aprox. **${formatArCurrency(compoundYearInterest)}** (total **${formatArCurrency(compoundYearTotal)}**).`,
+    ``,
+    `Podés calcular tu propio monto abriendo **Calcular TNA / Interés** acá abajo o escribiendo por ejemplo: *"Calculá $2.500.000 al 40% en 60 días"*.`,
+  ].join('\n');
+}
+
+export function isDirectTnaCalculationOrExample(rawMessage = '') {
+  const lower = String(rawMessage || '').trim().toLowerCase();
+  if (!lower) return false;
+  if (/\b(contrato|mutuo|cl[aá]usula|redacci[oó]n|firmar|firma|pagar|pago|stripe|word|docx|pdf|cuenta|admin|usuario|suscripci[oó]n)\b/i.test(lower)) {
+    return false;
+  }
+  return Boolean(buildLocalTnaFallbackReply(rawMessage));
+}
+
 /**
  * Respaldo determinístico local para preguntas sobre TNA/TEA/TEM cuando el servidor
- * no tiene clave de API externa configurada o se consulta directo al bot.
+ * responde de forma directa o cuando la API externa no está disponible.
  */
 export function buildLocalTnaFallbackReply(rawMessage = '') {
   const text = String(rawMessage || '').trim();
   const lower = text.toLowerCase();
-  const isTnaTopic = /\b(tna|tea|tem|tasa\s+nominal|tasa\s+efectiva|plazo\s+fijo|inter[eé]s|capital)\b/i.test(lower);
+  const isTnaTopic = /\b(tna|tea|tem|tasa\s+nominal|tasa\s+efectiva|tasa\s+de\s+inter[eé]s|plazo\s+fijo|inter[eé]s|intereses|capital|inversi[oó]n|rendimiento|rinde)\b/i.test(lower);
   if (!isTnaTopic) return null;
 
   const daysMatch = text.match(/(\d+(?:[.,]\d+)?)\s*d[ií]as?\b/i);
@@ -201,6 +234,10 @@ export function buildLocalTnaFallbackReply(rawMessage = '') {
   if (pct && pct > 0 && days > 0 && !/capital|monto|\$/i.test(lower)) {
     const res = calculateTnaFromPeriod({ periodRatePct: pct, days });
     if (res.ok) return formatCalculationExchange(res).assistantReply;
+  }
+
+  if (/\b(ejemplo|pr[aá]ctic[oa]|plazo\s*fijo|inversi[oó]n|simular|simulaci[oó]n|rinde|rendimiento)\b/i.test(lower)) {
+    return buildPlazoFijoExampleReply();
   }
 
   return [
