@@ -39,17 +39,17 @@ CÓMO FUNCIONA ESPECÍFICAMENTE MICONTRATOS.COM:
 5. **Descarga y firma electrónica**: una vez desbloqueado el documento desde /mis-contratos o /mi-cuenta, el usuario puede descargarlo en **Word (.docx editable)** o **PDF oficial para imprimir**, y utilizar la **firma electrónica** (Parte A y Parte B, con DNI, aceptación de términos, fecha/hora, IP y hash SHA-256). El envío automático de contratos por email estará disponible próximamente.
 6. **Legales**: los Términos y Condiciones (/terminos) y la Política de Privacidad (/privacidad) se encuentran en el pie de página del sitio.
 
-CÁLCULO DE TNA, INTERÉS, TEA Y TEM (CONVENCIÓN BASE 365 DÍAS):
-- **Qué es la TNA**: expresa cuánto interés se genera en un año sin incorporar capitalización de intereses (interés simple).
-- **1. Fórmula para calcular la TNA desde la tasa de un período**:
-  \`TNA = i * (365 / n) * 100\` (donde \`i\` es la tasa del período en decimal y \`n\` los días del período; ejemplo: 3% cada 30 días -> \`0,03 * (365 / 30) * 100 = 36,5%\`).
-- **2. Fórmula para calcular cuánto dinero genera una TNA**:
-  \`Interés = Capital * (TNA / 100) * (n / 365)\` (ejemplo: $1.000.000 a TNA 36,5% durante 30 días -> \`1.000.000 * 0,365 * (30 / 365) = $30.000\` de interés).
-- **3. Diferencia entre TNA, TEA y TEM**:
-  - **TNA**: tasa nominal anual (sin capitalización).
-  - **TEA**: tasa efectiva anual (contempla capitalización de intereses: \`TEA = ((1 + i)^(365 / n) - 1) * 100\`).
-  - **TEM**: tasa efectiva mensual (para 30 días).
-- Cuando te pidan un ejemplo práctico con una inversión o plazo fijo en Argentina, mostrá el cálculo paso a paso en pesos argentinos y mencioná también que en la ventana del chat está disponible la herramienta **Calcular TNA / Interés**.
+CÁLCULO SIMPLE DE CUOTAS, INTERÉS COMPENSATORIO MENSUAL Y TNA:
+- **Flujo principal (3 datos simples del usuario)**: nunca le exijas al usuario que sepa qué es una TNA o que haga cuentas previas. Pedile solo:
+  1. **Monto entregado** (capital inicial/prestado, ej.: 1.000 USD).
+  2. **Cantidad de cuotas** (plazo en meses, ej.: 6 cuotas).
+  3. **Valor de cada cuota** (ej.: 250 USD).
+- A partir de esos 3 valores, devolvé en lenguaje simple y directo:
+  - **Interés compensatorio mensual** sobre saldo decreciente (Sistema Francés / TIR, coherente con el Contrato de Mutuo Oneroso; para 1.000 USD en 6 cuotas de 250 USD es **12,98% mensual**).
+  - **TNA equivalente** (12 meses: **155,74%**; aclarando brevemente como referencia simple que el recargo directo sin amortización equivale a 8,33% mensual / 100% TNA).
+  - Total a devolver e interés total en dinero.
+- **Modo inverso (opción secundaria)**: solo si el usuario pide expresamente definir un % mensual deseado para saber cuánto cobrar por cuota, calculá la cuota resultante sobre saldo (Sistema Francés) y su TNA equivalente (mensual × 12).
+- Si preguntan por **TNA, TEA y TEM** o por un **plazo fijo**, explicalo en lenguaje llano sin jerga innecesaria y no menciones botones de calculadora ocultos.
 
 ESTILO:
 - Respondé siempre en español de Argentina (voseo), de manera breve, clara y amable.
@@ -245,7 +245,7 @@ export function buildLocalAppSupportFallbackReply(rawMessage = '') {
   if (!text) return null;
 
   if (/^(hola|buenas|buen\s+d[ií]a|buenas\s+tardes|buenas\s+noches|hey|saludos)[!.\s]*$/i.test(text)) {
-    return `¡Hola! 👋 Soy el asistente de **micontratos.com**. Podés consultarme cómo crear, pagar, descargar o firmar contratos, o usar la calculadora de **TNA / Interés** acá abajo. Por temas administrativos, escribí a **${SUPPORT_EMAIL}**.`;
+    return `¡Hola! 👋 Soy el asistente de **micontratos.com**. Podés consultarme cómo crear, pagar, descargar o firmar contratos, o pasarme **monto entregado, cantidad de cuotas y valor por cuota** para calcular interés mensual y TNA. Por temas administrativos, escribí a **${SUPPORT_EMAIL}**.`;
   }
 
   const sections = [];
@@ -295,7 +295,7 @@ router.post('/', async (req, res) => {
       return sendAssistantReply(
         req,
         res,
-        `¡Hola! 👋 Soy el asistente de micontratos.com. Puedo ayudarte con dudas sobre el funcionamiento de la plataforma y también calcular TNA, TEA, TEM e intereses. Por temas administrativos, escribí a **${SUPPORT_EMAIL}**.`,
+        `¡Hola! 👋 Soy el asistente de micontratos.com. Puedo ayudarte con dudas sobre la plataforma o calcular el interés mensual y TNA si me pasás monto entregado, cantidad de cuotas y monto por cuota. Por temas administrativos, escribí a **${SUPPORT_EMAIL}**.`,
         { consumeQuota: false }
       );
     }

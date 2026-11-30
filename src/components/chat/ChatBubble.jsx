@@ -9,6 +9,10 @@ import { formatCalculationExchange } from "@/lib/tnaCalculator";
 import ChatMessages from "./ChatMessages";
 import TnaCalculatorPanel from "./TnaCalculatorPanel";
 
+// Deshabilitada temporalmente en la UI mientras se priorizan otras tareas;
+// cambiar a `true` para reactivar el panel visual de calculadora en el chat.
+export const ENABLE_CALCULATOR_PANEL = false;
+
 export default function ChatBubble() {
   const [open, setOpen] = useState(false);
   const [conversation, setConversation] = useState(null);
@@ -112,8 +116,8 @@ export default function ChatBubble() {
     await sendUserMessage(msg);
   };
 
-  const handleInsertCalculation = (result) => {
-    const exchange = formatCalculationExchange(result);
+  const handleInsertCalculation = (result, currency = "ARS") => {
+    const exchange = formatCalculationExchange(result, currency);
     if (!exchange || !conversation) return;
     ensureSubscribed(conversation);
     const updated = base44.agents.appendLocalExchange(
@@ -162,7 +166,7 @@ export default function ChatBubble() {
                 </div>
                 <div>
                   <p className="text-sm font-semibold">Asistente micontratos</p>
-                  <p className="text-xs opacity-70">App y TNA · {quota.remaining}/{quota.limit} consultas</p>
+                  <p className="text-xs opacity-70">Soporte y tasas · {quota.remaining}/{quota.limit} consultas</p>
                 </div>
               </div>
               <button onClick={() => setOpen(false)} aria-label="Minimizar chat" className="hover:opacity-70 transition-opacity">
@@ -190,8 +194,8 @@ export default function ChatBubble() {
               <div ref={messagesEndRef} />
             </ScrollArea>
 
-            {/* Calculadora interactiva de TNA */}
-            {showCalculator && (
+            {/* Calculadora interactiva (deshabilitada temporalmente en UI con ENABLE_CALCULATOR_PANEL) */}
+            {ENABLE_CALCULATOR_PANEL && showCalculator && (
               <TnaCalculatorPanel
                 onClose={() => setShowCalculator(false)}
                 onInsertResult={handleInsertCalculation}
@@ -200,38 +204,39 @@ export default function ChatBubble() {
 
             {/* Input / Footer */}
             <div className="px-4 pb-3.5 pt-2 border-t border-border space-y-2 shrink-0">
-              {/* Opciones rápidas */}
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setShowCalculator((prev) => !prev)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
-                    showCalculator
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-secondary/60 hover:bg-secondary text-foreground border-border"
-                  }`}
-                >
-                  <Calculator className="w-3 h-3" />
-                  <span>Calcular TNA / Interés</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={quota.limit_reached || sending || !conversation}
-                  onClick={() =>
-                    sendUserMessage(
-                      "Haceme un ejemplo práctico con un plazo fijo o inversión en Argentina usando TNA, TEA y TEM."
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border border-border bg-secondary/60 hover:bg-secondary text-foreground transition-colors disabled:opacity-50"
-                >
-                  <TrendingUp className="w-3 h-3" />
-                  <span>Ejemplo plazo fijo</span>
-                </button>
-              </div>
+              {ENABLE_CALCULATOR_PANEL && (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setShowCalculator((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                      showCalculator
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-secondary/60 hover:bg-secondary text-foreground border-border"
+                    }`}
+                  >
+                    <Calculator className="w-3 h-3" />
+                    <span>Calcular cuotas / TNA</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={quota.limit_reached || sending || !conversation}
+                    onClick={() =>
+                      sendUserMessage(
+                        "Presté 1000 USD en 6 cuotas de 250 USD, ¿cuál es el interés mensual y la TNA?"
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border border-border bg-secondary/60 hover:bg-secondary text-foreground transition-colors disabled:opacity-50"
+                  >
+                    <TrendingUp className="w-3 h-3" />
+                    <span>Ejemplo en cuotas</span>
+                  </button>
+                </div>
+              )}
 
               {quota.limit_reached ? (
                 <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
-                  Alcanzaste el límite de {quota.limit} consultas IA (podés seguir usando la calculadora TNA). Para soporte administrativo escribí a{" "}
+                  Alcanzaste el límite de {quota.limit} consultas IA. Para soporte administrativo escribí a{" "}
                   <a href="mailto:Admin@micontratos.com" className="font-semibold underline">
                     Admin@micontratos.com
                   </a>
@@ -243,7 +248,7 @@ export default function ChatBubble() {
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    placeholder="Consultá sobre la app o calculá TNA..."
+                    placeholder="Consultá sobre la app o pasame monto, cuotas y valor..."
                     className="flex-1"
                     disabled={!conversation}
                   />

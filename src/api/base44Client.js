@@ -164,7 +164,7 @@ export const base44 = {
           {
             role: 'assistant',
             content:
-              '¡Hola! 👋 Soy el asistente de **micontratos.com**. Respondo dudas sobre la plataforma (hasta 10 consultas por cliente) y también podés usar la opción **Calcular TNA / Interés** aquí abajo. Por temas administrativos, escribí a **Admin@micontratos.com**.',
+              '¡Hola! 👋 Soy el asistente de **micontratos.com**. Respondo dudas sobre la plataforma (hasta 10 consultas por cliente) y también te ayudo a calcular el **interés mensual y la TNA** en lenguaje simple: solo pasame cuánto entregás, en cuántas cuotas y el valor de cada cuota. Por temas administrativos, escribí a **Admin@micontratos.com**.',
           },
         ],
         quota: null,
